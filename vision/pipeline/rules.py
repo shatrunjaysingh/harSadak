@@ -72,6 +72,41 @@ def riders_of(moto: Det | Track, people: list[Det]) -> list[Det]:
     return out
 
 
+def _fit(moto: Det | Track, p: Det) -> float:
+    """How well a person sits on this bike: share of their width over it, and their feet
+    near its lower part. 0 when they cannot be on it."""
+    if not riders_of(moto, [p]):
+        return 0.0
+    x1, y1, x2, y2 = moto.box
+    px1, _, px2, py2 = p.box
+    over = max(0.0, min(px2, x2) - max(px1, x1)) / max(1.0, px2 - px1)
+    feet = 1 - min(1.0, abs(py2 - (y1 + 0.75 * (y2 - y1))) / max(1.0, y2 - y1))
+    return over + feet
+
+
+def assign_riders(motos: list[Det | Track], people: list[Det]) -> dict[int, list[Det]]:
+    """Each person on at most one bike, the one they fit best. Counting everyone near
+    each bike counted one person on several bikes in dense traffic (a Hyderabad jam
+    gave 19 false triple-riding cases)."""
+    out: dict[int, list[Det]] = {i: [] for i in range(len(motos))}
+    for p in people:
+        scores = [(_fit(m, p), i) for i, m in enumerate(motos)]
+        best, i = max(scores, default=(0.0, -1))
+        if best > 0:
+            out[i].append(p)
+    return out
+
+
+def _iou(a, b) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    return inter / max(1.0, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
+
+
+MAX_RIDERS = 4  # more on one bike is a crowd the boxes cannot separate, not a count
+
+
 def box_dict(d: Det | Track, label: str | None = None, score: float | None = None) -> dict:
     return {"label": label or d.label, "box": [round(v) for v in d.box],
             "score": round(score if score is not None else getattr(d, "score", 1.0), 3)}
@@ -91,14 +126,21 @@ class Rules:
     def observe(self, frame_no: int, frame_blurred_fn, tracks: list[Track], dets: list[Det], raw_frame) -> None:
         """Called every processed frame with the tracks seen in it."""
         people = [d for d in dets if d.label == "person"]
+        bikes = [t for t in tracks if t.label == "motorcycle"]
+        # every motorcycle in the frame, tracked or not, competes for the people
+        others = [d for d in dets if d.label == "motorcycle" and all(_iou(d.box, t.box) < 0.7 for t in bikes)]
+        assigned = assign_riders(bikes + others, people)
         for t in tracks:
             if t.label in MOTOR and len(t.history) % 5 == 1:  # a recent frame, for wrong side
                 t.data["best_any"] = (frame_no, frame_blurred_fn(), [box_dict(t)])
             if t.label != "motorcycle":
                 continue
-            riders = riders_of(t, people)
+            riders = assigned[bikes.index(t)]
+            crowded = len(riders) > MAX_RIDERS or any(_iou(t.box, o.box) > 0.3 for o in bikes + others if o is not t)
             seen = t.data.setdefault("riders", [])
-            seen.append(len(riders))
+            seen.append(None if crowded else len(riders))  # None: cannot tell in this frame
+            if crowded:
+                continue
             if self.helmet is not None:
                 bare = t.data.setdefault("bare", [])
                 bare.append(max((self.helmet.p_bare(raw_frame, r) for r in riders), default=0.0))
@@ -116,9 +158,9 @@ class Rules:
             return out
         best = t.data.get("best")
         if t.label == "motorcycle" and best:
-            counts = np.array(t.data.get("riders", []))
+            counts = np.array([c for c in t.data.get("riders", []) if c is not None])
             three = (counts >= 3).sum()
-            if three >= max(3, 0.4 * len(counts)):
+            if len(counts) >= self.min_frames and three >= max(3, 0.4 * len(counts)):
                 out.append(Violation("triple_riding", t.id, round(min(0.99, three / len(counts)), 3),
                                      best[0], best[2], best[1], {"max_riders": int(counts.max())}))
             bare = t.data.get("bare")

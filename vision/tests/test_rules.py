@@ -204,3 +204,16 @@ def test_helmet_training_on_a_laptop(tmp_path):
     frame_helmet = cv2.resize(_head(False, rng), (96, 96))
     big = lambda h: np.vstack([h, np.zeros((288, 96, 3), np.uint8)])  # noqa: E731
     assert m.p_bare(big(frame_bare), Rider) > m.p_bare(big(frame_helmet), Rider)
+
+
+def test_a_jam_does_not_count_one_person_on_several_bikes():
+    """Two bikes side by side, two people each, overlapping: 2 + 2, never 4 on one."""
+    from pipeline.detector import Det
+    from pipeline.rules import assign_riders
+
+    bikes = [Det("motorcycle", (100, 300, 400, 600), 0.9), Det("motorcycle", (300, 300, 600, 600), 0.9)]
+    people = [Det("person", (150, 100, 280, 500), 0.9), Det("person", (200, 120, 330, 520), 0.9),
+              Det("person", (360, 100, 490, 500), 0.9), Det("person", (420, 120, 550, 520), 0.9)]
+    got = assign_riders(bikes, people)
+    assert sorted(len(v) for v in got.values()) == [2, 2]
+    assert sum(len(v) for v in got.values()) == 4

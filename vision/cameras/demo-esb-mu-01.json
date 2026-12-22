@@ -1,0 +1,5 @@
+{
+  "camera_id": "DEMO-ESB-MU-01",
+  "note": "Patrol vehicle camera (moving): no lanes, so no wrong-side check. Location from the vehicle's GPS per frame.",
+  "lanes": []
+}
