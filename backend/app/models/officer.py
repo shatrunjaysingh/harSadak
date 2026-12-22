@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-
 from typing import Any
 
 from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, Uuid

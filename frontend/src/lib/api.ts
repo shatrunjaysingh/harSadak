@@ -72,6 +72,25 @@ export type Accuracy = {
         ai_unsure: number; cleared: number; cleared_reopened: number };
 };
 
+export type TimeSource = {
+  status: "ok" | "drift" | "unknown" | "bad";
+  problem?: string;
+  source?: "receiver" | "camera_file" | "camera_name" | null;
+  ntp_server?: string | null;
+  offset_ms?: number | null;
+  checked_at?: string | null;
+};
+
+export type CameraHealth = {
+  id: string; name: string; place: string; kind: string; mobile: boolean; jurisdiction_path: string;
+  state: "ok" | "behind" | "clock" | "gps" | "silent" | "never"; reason: string;
+  last_seen_at: string | null; last_frame_at: string | null; backlog_s: number | null; pending_files: number | null;
+  clock_offset_ms: number | null; ntp_server: string | null; gps_last_at: string | null; errors: string[];
+  software: string | null; silent_since: string | null;
+};
+
+export type GpsFix = { at: string; lat: number; lon: number; accuracy_m: number | null; speed_kmh: number | null; heading_deg: number | null };
+
 export type CaseLocation =
   | { status: "uncertain"; problems: string[] }
   | {
@@ -115,6 +134,7 @@ export type CaseDetail = Omit<CaseSummary, "detections"> & {
   offence: { label: string; label_hi: string; section: string; fine_inr: number };
   evidence_hashes: string[];
   location: CaseLocation;
+  time_source: TimeSource;
   ai_check: null | {
     status: "done" | "failed" | "unavailable";
     outcome?: "yes" | "no" | "unsure";
@@ -424,6 +444,9 @@ export const adminApi = {
   impact: () => call<Impact>("/results/impact"),
   accuracy: (area?: string) => call<Accuracy>(`/results/accuracy${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   cameras: () => call<CameraRow[]>("/cameras"),
+  cameraHealth: () => call<CameraHealth[]>("/cameras/health"),
+  sendGps: (id: string, fixes: GpsFix[]) =>
+    call<{ stored: number }>(`/cameras/${encodeURIComponent(id)}/gps`, { method: "POST", body: JSON.stringify({ fixes }) }),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
   surveyCamera: (id: string, body: Record<string, unknown>) =>
     call<CameraRow>(`/cameras/${id}/location`, { method: "PUT", body: JSON.stringify(body) }),

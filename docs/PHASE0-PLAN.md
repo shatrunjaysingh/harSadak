@@ -418,3 +418,21 @@ Every evidence frame carries its own location, **frozen when it arrives**. Re-su
 | Does Indicus answer well? | `backend/scripts/indicus_trial.py`: shows the plan and sends nothing without `--yes`; at most 20 second looks (model calls); compares with officer decisions; Forensic AI on given photos | Indicus connection and your go-ahead |
 
 **Finding from the Cuttack sample:** on a wide, high junction camera the largest rider head is 16 px (median 10). Helmets cannot be judged from such footage by anyone. Helmet enforcement needs cameras framing two lanes within about 25 m; the field guide now says so.
+
+## Running live (built 23 Dec 2026)
+
+Built for the real-road trial: see RUNNING-LIVE.md.
+- `vision/pipeline/live.py` runs one camera all day, from a stream (10-minute pieces,
+  reconnects) or a folder of files. Each frame's time comes from an NTP-checked clock
+  (NIC samay1/2).
+- Each case carries its time source. It is shown on the case and printed on the challan
+  and the Section 63 certificate. A clock more than 30 s off blocks the challan.
+- Patrol-vehicle GPS streams from a phone page (Vehicle GPS) or a tracker. A frame takes
+  the nearest reading within 3 s. Raw readings are deleted after 30 days.
+- Camera health page, with a red strip on every screen when a camera goes silent, and
+  audit entries.
+- Two-step sign-in (authenticator app, recovery codes, administrator reset; can be made
+  required) and sign-out after 15 minutes without use.
+
+Not done: a GPU, which the speed needs; a camera-side clock check for memory-card
+cameras (procedure only); SMS or WhatsApp alerts for silent cameras (screen only for now).

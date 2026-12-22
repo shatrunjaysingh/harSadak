@@ -14,8 +14,8 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import (
     audit_log,
-    cameras,
     auth,
+    cameras,
     cases,
     evidence,
     ingest,
@@ -42,7 +42,14 @@ async def lifespan(_: FastAPI):
         ) if value == default or len(value) < 32]
         if weak or not settings.cookie_secure:
             raise RuntimeError(f"Refusing to start: set strong {', '.join(weak) or 'values'} and COOKIE_SECURE=true.")
+    import asyncio
+
+    from app.db import SessionLocal
+    from app.services import live
+
+    watch = asyncio.create_task(live.watch_silence(SessionLocal))
     yield
+    watch.cancel()
 
 
 app = FastAPI(title=settings.product_name, version="0.1.0", lifespan=lifespan,

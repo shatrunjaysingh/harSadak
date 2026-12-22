@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Annotated
-
-import time
 
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession

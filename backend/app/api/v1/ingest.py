@@ -10,7 +10,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel, ValidationError
 
 from app.api.deps import DbSession, ingest_service
-from app.services import cases, image_check
+from app.models import Camera
+from app.services import cases, image_check, live
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 MAX_FRAME = 15 * 1024 * 1024
@@ -31,6 +32,61 @@ class DetectionMeta(BaseModel):
     extra: dict[str, Any] = {}
     #: Mobile devices: the GPS for this frame {lat, lon, accuracy_m, at, speed_kmh, heading_deg}.
     gps: dict[str, Any] | None = None
+    #: How the frame's time was kept: {source, ntp_server, offset_ms, checked_at, note}.
+    clock: dict[str, Any] | None = None
+
+
+def _no_credentials(source: str | None) -> str | None:
+    """A stream address can carry the camera's password (rtsp://user:pass@host): keep the host only."""
+    if not source:
+        return None
+    from urllib.parse import urlsplit
+
+    u = urlsplit(source)
+    return f"{u.scheme}://{u.hostname}{f':{u.port}' if u.port else ''}" if u.scheme and u.hostname else source.rsplit("/", 1)[-1][:80]
+
+
+class GpsIn(BaseModel):
+    camera_id: str
+    fixes: list[dict[str, Any]]
+
+
+@router.post("/gps")
+async def ingest_gps(body: GpsIn, db: DbSession, _: Annotated[str, Depends(ingest_service)]) -> dict[str, int]:
+    """GPS from a vehicle unit's own tracker (the phone page uses /cameras/{id}/gps)."""
+    camera = await db.get(Camera, body.camera_id)
+    if camera is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown camera.")
+    try:
+        return {"stored": await live.store_fixes(db, camera, body.fixes, "vision-service")}
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+
+
+class Heartbeat(BaseModel):
+    camera_id: str
+    status: str = "running"
+    stream_ok: bool | None = None
+    source: str | None = None
+    last_frame_at: str | None = None
+    last_file: str | None = None
+    backlog_s: float | None = None
+    pending_files: int | None = None
+    clock: dict[str, Any] | None = None
+    errors: list[str] = []
+    software: str | None = None
+
+
+@router.post("/heartbeat")
+async def heartbeat(body: Heartbeat, db: DbSession, _: Annotated[str, Depends(ingest_service)]) -> dict[str, str]:
+    camera = await db.get(Camera, body.camera_id)
+    if camera is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown camera.")
+    beat = body.model_dump()
+    beat["errors"] = [e[:200] for e in body.errors[-5:]]
+    beat["source"] = _no_credentials(body.source)
+    await live.heartbeat(db, camera, beat)
+    return live.state(camera)
 
 
 @router.post("/detections", status_code=201)

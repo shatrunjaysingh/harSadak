@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     session_cookie: str = "session"
     #: Signed out after this many minutes without any request (and the screen warns first).
     idle_minutes: int = 15
+    #: Raw live GPS from patrol vehicles; each case keeps its own copy of the position it used.
+    gps_keep_days: int = 30
     #: Between the password and the two-step code: a short-lived cookie, nothing else.
     two_step_cookie: str = "two_step"
     two_step_minutes: int = 5

@@ -23,7 +23,7 @@ from app.api.deps import CurrentOfficer, DbSession, require
 from app.core import audit, scope
 from app.core.rbac import Permission
 from app.models import Camera, Detection, Jurisdiction, Officer
-from app.services import location
+from app.services import live, location
 
 router = APIRouter(prefix="/cameras", tags=["cameras"], dependencies=[Depends(require(Permission.CASE_READ))])
 WRITE = [Depends(require(Permission.CAMERA_WRITE))]
@@ -46,6 +46,38 @@ async def _get(db: DbSession, officer: Officer, camera_id: str) -> Camera:
     if c is None or not scope.covers(officer.jurisdiction_path, c.jurisdiction_path):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such camera in your area.")
     return c
+
+
+@router.get("/health")
+async def health(db: DbSession, officer: CurrentOfficer) -> list[dict[str, Any]]:
+    """Is each camera in your area working: reporting, keeping up, clock right, GPS live."""
+    rows = (await db.execute(select(Camera).where(scope.visible(Camera.jurisdiction_path, officer.jurisdiction_path))
+                             .order_by(Camera.jurisdiction_path, Camera.id))).scalars().all()
+    out_ = []
+    for c in rows:
+        h = c.health or {}
+        out_.append({"id": c.id, "name": c.name, "place": c.place, "kind": c.kind, "mobile": c.kind in location.MOBILE,
+                     "jurisdiction_path": c.jurisdiction_path, **live.state(c),
+                     "last_seen_at": c.last_seen_at.isoformat() if c.last_seen_at else None,
+                     "last_frame_at": h.get("last_frame_at"), "backlog_s": h.get("backlog_s"),
+                     "pending_files": h.get("pending_files"), "clock_offset_ms": (h.get("clock") or {}).get("offset_ms"),
+                     "ntp_server": (h.get("clock") or {}).get("ntp_server"), "gps_last_at": h.get("gps_last_at"),
+                     "errors": h.get("errors") or [], "software": h.get("software"), "silent_since": h.get("silent_since")})
+    return out_
+
+
+class FixesIn(BaseModel):
+    fixes: list[dict[str, Any]] = Field(max_length=600)
+
+
+@router.post("/{camera_id}/gps")
+async def send_gps(camera_id: str, body: FixesIn, db: DbSession, officer: CurrentOfficer) -> dict[str, int]:
+    """From the phone in a patrol vehicle, while its camera records (the /gps page)."""
+    c = await _get(db, officer, camera_id)
+    try:
+        return {"stored": await live.store_fixes(db, c, body.fixes, f"officer:{officer.id}")}
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
 
 
 @router.get("")

@@ -1,9 +1,8 @@
+import uuid
 from datetime import datetime
 from typing import Any
 
-import uuid
-
-from sqlalchemy import JSON, BigInteger, DateTime, Float, ForeignKey, String, Uuid
+from sqlalchemy import JSON, BigInteger, DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, utcnow

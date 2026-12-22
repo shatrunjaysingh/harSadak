@@ -23,6 +23,9 @@ Indicus platform over its API; officers use only this application.
   hash-chained audit log that the database refuses to update or delete.
 - Only an officer approves, and only after checking the plate, confirming the vehicle, and
   seeing the current evidence. No PHI is stored. Crash injury data, if added, must be treated as PHI.
+- Two-step sign-in (authenticator app) can be required for every officer. Idle sessions end after
+  15 minutes. Live GPS from patrol vehicles is deleted after 30 days, and stream passwords are never
+  sent to the server. See docs/RUNNING-LIVE.md.
 
 ## Run it locally
 

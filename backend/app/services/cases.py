@@ -23,7 +23,15 @@ from app.config import settings
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES, REJECT_REASONS
 from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
-from app.services import challan_map, challan_pdf, evidence_store, integrations, location, vehicle_registry
+from app.services import (
+    challan_map,
+    challan_pdf,
+    evidence_store,
+    frame_clock,
+    integrations,
+    location,
+    vehicle_registry,
+)
 
 CLOSED = {"approved", "rejected", "challan_issued", "warning_issued", "ai_pending", "ai_cleared"}
 _NUMBER_LOCK = 7_400_212
@@ -80,6 +88,7 @@ class DetectionIn:
     plate_confidence: float | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     gps: dict[str, Any] | None = None
+    clock: dict[str, Any] | None = None
 
 
 async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[Case, bool]:
@@ -91,6 +100,11 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
         raise CaseError(f"Unknown camera: {d.camera_id}")
     await _lock_numbers(db)
     frame = await evidence_store.store(db, frame_jpeg, kind="frame", mime="image/jpeg")
+    gps = d.gps
+    if gps is None and camera.kind in location.MOBILE:  # a vehicle's phone streams GPS to us live
+        from app.services import live
+
+        gps = await live.fix_for(db, camera.id, d.observed_at)
 
     # The same vehicle, the same violation, the same video: one case, several detections.
     case = None
@@ -118,7 +132,7 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
                      confidence=d.confidence, track_id=d.track_id, boxes=d.boxes,
                      model_versions=d.model_versions, frame_evidence_id=frame.id, source_video=d.source_video,
                      frame_index=d.frame_index, extra=d.extra or {},
-                     location=location.for_frame(camera, d.observed_at, d.gps)))
+                     location=location.for_frame(camera, d.observed_at, gps), clock=d.clock))
     await db.flush()
     await audit.record(
         db, actor_type="service", actor_id="vision",
@@ -194,6 +208,10 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
             raise CaseError("A registration record must be found for the plate before approval.")
         if not vehicle_match_confirmed:
             raise CaseError("Confirm that the vehicle in the evidence matches the registration record.")
+        when = frame_clock.of_case(case)
+        if when["status"] == "bad":
+            raise CaseError(f"When this happened is not certain enough for a challan: {when['problem']} "
+                            "Reject it or ask for more evidence.")
         if location.of_case(case)["status"] != "ok":
             raise CaseError("Where this happened is not certain enough for a challan: "
                             + " ".join(location.of_case(case)["problems"])
@@ -241,7 +259,7 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
     where = location.of_case(case)
     map_png, map_note = await challan_map.for_case(db, where)
     pdf = challan_pdf.render(
-        map_png=map_png, map_note=map_note,
+        map_png=map_png, map_note=map_note, when=frame_clock.of_case(case),
         number=number, case_number=case.number, offence=offence, plate=case.plate or "", record=record,
         record_source=lk.source,
         camera={"id": cam.id, "name": cam.name, "place": cam.place, "kind": cam.kind,

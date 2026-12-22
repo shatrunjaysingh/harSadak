@@ -3,12 +3,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import io
 import os
 import tempfile
 import uuid
+from datetime import UTC, datetime
 
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+asyncpg://localhost:5432/traffic_test")
 os.environ["EVIDENCE_DIR"] = tempfile.mkdtemp(prefix="evidence-test-")
@@ -96,10 +95,11 @@ def jpeg(seed: int = 0) -> bytes:
 
 async def ingest(client: AsyncClient, camera: str, *, track: str = "t1", video: str = "v1.mp4", seed: int = 0,
                  violation: str = "triple_riding", conf: float = 0.91, extra: dict | None = None,
-                 gps: dict | None = None) -> dict:
+                 gps: dict | None = None, clock: dict | None = None,
+                 observed_at: str = "2026-12-22T10:00:00+05:30") -> dict:
     import json
 
-    meta = {"camera_id": camera, "observed_at": "2026-12-22T10:00:00+05:30", "violation": violation,
+    meta = {"camera_id": camera, "observed_at": observed_at, "violation": violation, "clock": clock,
             "confidence": conf, "track_id": track, "source_video": video, "frame_index": 10,
             "boxes": [{"label": "motorcycle", "box": [100, 100, 300, 400], "score": 0.9}],
             "model_versions": {"detector": "test"}, "extra": extra or {}, "gps": gps}

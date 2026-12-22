@@ -2,6 +2,10 @@
 
     uv run python -m pipeline.run VIDEO --camera cameras/demo-rnc-z1-01.json [--post] [--every 2]
 
+The time of each frame: from VIDEO.times if the live recorder wrote one (the moment each
+frame arrived, by this computer's NTP-checked clock), else --start plus the frame's
+position. --clock-source says which clock that is; it is sent with every case.
+
 Writes out/<video>-annotated.mp4 (faces blurred, boxes drawn) and out/<video>-violations.json.
 With --post, each violation becomes a case in the backend (INGEST_URL, INGEST_TOKEN).
 """
@@ -18,6 +22,7 @@ from pathlib import Path
 import cv2
 
 from . import ingest
+from .clock import Clock
 from .detector import Detector, TiledDetector
 from .faces import FaceBlur
 from .gps import GpsTrack
@@ -48,6 +53,9 @@ def main() -> None:
     ap.add_argument("--gps", type=Path, help="mobile cameras: the GPS log (CSV or GPX) recorded with the video")
     ap.add_argument("--helmet-candidates", type=int, default=0, metavar="PER_MINUTE",
                     help="with no helmet model: send up to N two-wheelers a minute for the AI second look (each costs a model call)")
+    ap.add_argument("--clock-source", choices=("receiver", "camera_file", "camera_name"),
+                    help="whose clock gave the time (default: receiver with a .times file, else camera_file)")
+    ap.add_argument("--no-video", action="store_true", help="do not write the annotated video (live use)")
     a = ap.parse_args()
 
     cap = cv2.VideoCapture(str(a.video))
@@ -57,6 +65,14 @@ def main() -> None:
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     camera_id, lanes = load_camera(a.camera, w, h)
     start = datetime.fromisoformat(a.start) if a.start else datetime.fromtimestamp(a.video.stat().st_mtime, IST)
+    times_file = a.video.with_suffix(".times")
+    times = [int(x) for x in times_file.read_text().split()] if times_file.exists() else None
+    clock = Clock(a.clock_source or ("receiver" if times else "camera_file")) if a.post else None
+
+    def when(frame_index: int) -> datetime:
+        if times and frame_index < len(times):
+            return datetime.fromtimestamp(times[frame_index] / 1000, IST)
+        return start + timedelta(seconds=frame_index / fps)
 
     detector, blur, helmet = Detector(), FaceBlur(), HelmetClassifier.load()
     track = GpsTrack.load(a.gps) if a.gps else None
@@ -72,7 +88,7 @@ def main() -> None:
 
     OUT.mkdir(exist_ok=True)
     stem = a.video.stem
-    writer = cv2.VideoWriter(str(OUT / f"{stem}-annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps / a.every, (w, h))
+    writer = None if a.no_video else cv2.VideoWriter(str(OUT / f"{stem}-annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps / a.every, (w, h))
     violations, frame_no, t0 = [], -1, time.time()
     token = os.environ.get("INGEST_TOKEN", "dev-ingest-token")
     base = os.environ.get("INGEST_URL", "http://localhost:8010")
@@ -85,7 +101,7 @@ def main() -> None:
                     if budget.get(minute, 0) >= a.helmet_candidates:
                         continue
                     budget[minute] = budget.get(minute, 0) + 1
-                at = start + timedelta(seconds=v.frame_index / fps)
+                at = when(v.frame_index)
                 fix = track.at(at) if track else None
                 rec = {"violation": v.violation, "track": v.track_id, "confidence": v.confidence,
                        "frame": v.frame_index, "at": at.isoformat(), **v.extra,
@@ -94,7 +110,7 @@ def main() -> None:
                 if track and fix is None:
                     print(f"  (no GPS reading within 2 s of frame {v.frame_index}: its case cannot become a challan)")
                 if a.post:
-                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix)
+                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix, clock.stamp())
                 violations.append(rec)
                 print(f"  {v.violation:14s} track {v.track_id:4d}  conf {v.confidence:.2f}  frame {v.frame_index}"
                       + (f"  -> case {rec['case']['case_number']}" if a.post else ""))
@@ -120,6 +136,8 @@ def main() -> None:
         active, ended = tracker.update(frame_no, dets)
         rules.observe(frame_no, blurred, active, dets, frame)
         settle(ended)
+        if writer is None:
+            continue
 
         view = blurred().copy()
         for d in dets:
@@ -138,7 +156,8 @@ def main() -> None:
         writer.write(view)
 
     settle(tracker.flush())
-    writer.release()
+    if writer:
+        writer.release()
     secs = time.time() - t0
     (OUT / f"{stem}-violations.json").write_text(json.dumps(
         {"video": a.video.name, "camera_id": camera_id, "frames": frame_no + 1, "fps": fps, "processed_every": a.every,

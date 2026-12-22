@@ -1,11 +1,11 @@
 "use client";
 
-import { BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Settings, Shuffle } from "lucide-react";
+import { Activity, BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
-import { PRODUCT_NAME, ROLE_NAME, api, can, type Area, type Officer } from "@/lib/api";
+import { PRODUCT_NAME, ROLE_NAME, adminApi, api, can, type Area, type Officer } from "@/lib/api";
 
 type Ctx = { officer: Officer; areas: Area[]; area: string; setArea: (a: string) => void };
 const OfficerContext = createContext<Ctx | null>(null);
@@ -19,6 +19,8 @@ const NAV = [
   { href: "/appeals", label: "Appeals", icon: Gavel, perm: "case:read" },
   { href: "/patrol", label: "Patrol plan", icon: Shuffle, perm: "patrol:read" },
   { href: "/results", label: "Results", icon: BarChart3, perm: "results:read" },
+  { href: "/health", label: "Camera health", icon: Activity, perm: "patrol:read" },
+  { href: "/gps", label: "Vehicle GPS", icon: Navigation, perm: "case:read" },
   { href: "/admin", label: "Administration", icon: Settings, perm: "officer:read" },
 ];
 
@@ -135,7 +137,9 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 px-8 py-7">{children}
+        <main className="min-w-0 flex-1 px-8 py-7">
+            {can(officer, "patrol:read") && !officer.must_set_up_two_step && path !== "/health" && <SilentAlert />}
+            {children}
             {idleBanner}</main>
       </div>
     </OfficerContext.Provider>
@@ -180,5 +184,25 @@ function IdleWatch({ onSignOut }: { onSignOut: () => void }) {
       <p className="text-sm2 text-muted">The screen has not been used for a while. Unsaved work on this page would be lost.</p>
       <button className="btn-primary mt-2" onClick={() => api.me().catch(() => {})}>Stay signed in</button>
     </div>
+  );
+}
+
+
+/** Supervisors see at once when a camera in their area stops reporting. */
+function SilentAlert() {
+  const [silent, setSilent] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () => adminApi.cameraHealth().then((r) => setSilent(r.filter((c) => c.state === "silent").map((c) => c.name)), () => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  if (!silent.length) return null;
+  return (
+    <Link href="/health" className="mb-5 flex items-center gap-2 rounded px-3 py-2 text-sm2"
+      style={{ background: "var(--danger-soft)", color: "var(--danger)" }} role="alert">
+      <TriangleAlert size={15} />
+      {silent.length === 1 ? `${silent[0]} has stopped reporting.` : `${silent.length} cameras have stopped reporting.`} Open camera health.
+    </Link>
   );
 }

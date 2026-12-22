@@ -85,6 +85,7 @@ export default function CasePage() {
           </div>
 
           <LocationCard c={c} />
+          <TimeCard c={c} />
           <AiCheckCard c={c} editable={canDecide} onDone={load} />
           <PlateCard key={c.ai_check?.status ?? "none"} c={c} editable={canDecide} onDone={load} />
           <Checks c={c} />
@@ -177,6 +178,31 @@ function Notice({ caseId }: { caseId: string }) {
 }
 
 /** Where it happened, as the challan and the court certificate will state it. */
+/** How the time on the evidence was kept: the challan and the court certificate state it. */
+function TimeCard({ c }: { c: CaseDetail }) {
+  const t = c.time_source;
+  const clockName = t.source === "receiver" ? "receiving computer's clock" : t.source ? "camera's own clock" : "camera software";
+  const ok = t.status === "ok" || t.status === "drift";
+  return (
+    <div className="card p-4" style={t.status === "bad" ? { borderColor: "var(--danger)" } : t.status !== "ok" ? { borderColor: "var(--warning)" } : undefined}>
+      <div className="flex items-center justify-between">
+        <div className="label">Time</div>
+        <span className={t.status === "ok" ? "badge-success" : t.status === "bad" ? "badge-danger" : "badge-warning"}>
+          {{ ok: "Checked", drift: "Slightly off", unknown: "Not checked", bad: "Wrong clock" }[t.status]}
+        </span>
+      </div>
+      <div className="text-sm2">{when(c.observed_at)}</div>
+      <div className="mt-1 text-sm2 text-muted">
+        {ok && t.offset_ms != null
+          ? <>From the {clockName}, {Math.abs(t.offset_ms) < 1000 ? `${Math.round(Math.abs(t.offset_ms))} ms` : `${(Math.abs(t.offset_ms) / 1000).toFixed(1)} s`} {t.offset_ms > 0 ? "ahead of" : "behind"} {t.ntp_server}.</>
+          : t.problem}
+      </div>
+      {t.status === "bad" && <p className="mt-2 text-xs2 text-muted">A challan needs a time within 30 s of standard time. Reject it or ask for more evidence.</p>}
+      {t.status === "unknown" && <p className="mt-2 text-xs2 text-muted">The challan will say the time was not checked against a time server. The owner may dispute it.</p>}
+    </div>
+  );
+}
+
 function LocationCard({ c }: { c: CaseDetail }) {
   const l = c.location;
   if (l.status !== "ok") {

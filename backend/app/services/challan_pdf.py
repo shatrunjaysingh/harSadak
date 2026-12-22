@@ -142,8 +142,9 @@ class _Doc:
 def render(*, number: str, case_number: str, offence: Offence, plate: str, record: dict[str, Any],
            record_source: str, camera: dict[str, Any], observed_at: datetime, officer: dict[str, str],
            decided_at: datetime, frame: bytes, boxes: list[dict[str, Any]], evidence_hashes: list[str],
-           demo: bool, where: dict[str, Any], map_png: bytes | None = None, map_note: str = "") -> bytes:
-    from app.services import location
+           demo: bool, where: dict[str, Any], map_png: bytes | None = None, map_note: str = "",
+           when: dict[str, Any] | None = None) -> bytes:
+    from app.services import frame_clock, location
 
     coords = location.text(where)
     if where.get("source") == "device_gps":
@@ -176,7 +177,8 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d.gap()
 
     d.heading("Where and when")
-    d.rows([("Observed at", ist(observed_at)), ("Place", camera["place"]),
+    time_source = frame_clock.text(when or {"status": "unknown"})
+    d.rows([("Observed at", ist(observed_at)), ("Time source", time_source), ("Place", camera["place"]),
             ("Location (WGS 84)", coords), ("How it was located", how),
             *([("Road", where["road"])] if where.get("road") else []),
             *([("Direction", f"camera facing {where['heading_deg']:.0f} degrees from north")]
@@ -228,6 +230,7 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d.gap(4)
     d.rows([("Device", f"{camera['id']} - {camera['name']}"),
             ("Device approval", camera.get("device_approval_ref") or "[to be filled]"),
+            ("Time of the records", f"{ist(observed_at)}. {time_source}."),
             ("Location of the records", f"{coords} ({'device GPS' if where.get('source') == 'device_gps' else 'surveyed camera position'})")], 9)
     d.gap(12)
     d.line("Signature: ______________________     Date: ____________     Place: ____________")

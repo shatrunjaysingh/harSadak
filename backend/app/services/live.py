@@ -1,0 +1,124 @@
+"""Live operation: GPS readings streamed from patrol vehicles, and the heartbeat of
+each camera's software, so supervisors see which cameras are working."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.core import audit
+from app.models import Camera, GpsFix
+from app.services import location
+
+log = logging.getLogger(__name__)
+SILENT_AFTER = timedelta(minutes=5)
+BEHIND_S = 15 * 60
+MAX_FIXES = 600
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) else None
+
+
+async def store_fixes(db: AsyncSession, camera: Camera, fixes: list[dict[str, Any]], sent_by: str) -> int:
+    if camera.kind not in location.MOBILE:
+        raise ValueError("Only mobile cameras send live GPS.")
+    n = 0
+    now = datetime.now(UTC)
+    for f in fixes[:MAX_FIXES]:
+        try:
+            at = datetime.fromisoformat(str(f["at"]))
+        except (KeyError, ValueError):
+            continue
+        if at.tzinfo is None or abs((now - at).total_seconds()) > 7 * 86400 or not location.valid_point(f.get("lat"), f.get("lon")):
+            continue
+        db.add(GpsFix(camera_id=camera.id, at=at, lat=float(f["lat"]), lon=float(f["lon"]),
+                      accuracy_m=_num(f.get("accuracy_m")), speed_kmh=_num(f.get("speed_kmh")),
+                      heading_deg=_num(f.get("heading_deg")), received_at=now, sent_by=sent_by[:64]))
+        n += 1
+    camera.health = {**(camera.health or {}), "gps_last_at": max((str(f.get("at")) for f in fixes), default=None)}
+    await db.commit()
+    return n
+
+
+async def fix_for(db: AsyncSession, camera_id: str, at: datetime) -> dict[str, Any] | None:
+    """The stored reading nearest the frame's time, within location.MAX_GAP_S."""
+    gap = timedelta(seconds=location.MAX_GAP_S)
+    rows = (await db.execute(select(GpsFix).where(GpsFix.camera_id == camera_id, GpsFix.at.between(at - gap, at + gap))
+                             .order_by(func.abs(func.extract("epoch", GpsFix.at - at))).limit(1))).scalars().all()
+    if not rows:
+        return None
+    f = rows[0]
+    return {"lat": f.lat, "lon": f.lon, "accuracy_m": f.accuracy_m, "at": f.at.isoformat(), "speed_kmh": f.speed_kmh,
+            "heading_deg": f.heading_deg, "live": True}
+
+
+async def heartbeat(db: AsyncSession, camera: Camera, beat: dict[str, Any]) -> None:
+    keep = ("status", "backlog_s", "pending_files", "last_frame_at", "last_file", "clock", "errors", "software",
+            "source", "stream_ok")
+    was = camera.health or {}
+    camera.health = {**{k: beat.get(k) for k in keep}, "gps_last_at": was.get("gps_last_at")}
+    camera.last_seen_at = datetime.now(UTC)
+    if was.get("silent_since"):
+        await audit.record(db, actor_type="service", actor_id="camera-health", action="camera.back",
+                           record_type="camera", record_id=camera.id, detail={"silent_since": was["silent_since"]})
+    await db.commit()
+
+
+def state(camera: Camera, now: datetime | None = None) -> dict[str, Any]:
+    """ok | behind | clock | gps | silent | never, with a reason a supervisor can act on."""
+    now = now or datetime.now(UTC)
+    h = camera.health or {}
+    if camera.last_seen_at is None:
+        return {"state": "never", "reason": "The camera software has never reported."}
+    age = now - camera.last_seen_at
+    if age > SILENT_AFTER:
+        return {"state": "silent", "reason": f"No report for {int(age.total_seconds() // 60)} minutes."}
+    if h.get("status") == "stopped":
+        return {"state": "silent", "reason": "The camera software was stopped."}
+    if h.get("stream_ok") is False:
+        return {"state": "silent", "reason": "The software is running but the camera stream is down."}
+    if (h.get("backlog_s") or 0) > BEHIND_S:
+        return {"state": "behind", "reason": f"{int(h['backlog_s'] // 60)} minutes of video waiting to be processed."}
+    off = (h.get("clock") or {}).get("offset_ms")
+    if not isinstance(off, (int, float)) or abs(off) > 2000:
+        return {"state": "clock", "reason": "Its clock is not checked or is more than 2 s off standard time."}
+    if camera.kind in location.MOBILE:
+        try:
+            gps_age = now - datetime.fromisoformat(str(h.get("gps_last_at")))
+        except (TypeError, ValueError):
+            gps_age = None
+        if gps_age is None or gps_age > SILENT_AFTER:
+            return {"state": "gps", "reason": "No live GPS from the vehicle's phone in the last 5 minutes."}
+    return {"state": "ok", "reason": "Working."}
+
+
+async def watch_silence(session_factory, every_s: int = 60) -> None:
+    """Records when a camera goes silent (once per silence), for the audit log and the alert."""
+    last_purge = datetime.min.replace(tzinfo=UTC)
+    while True:
+        try:
+            async with session_factory() as db:
+                now = datetime.now(UTC)
+                for cam in (await db.execute(select(Camera).where(Camera.last_seen_at.is_not(None)))).scalars():
+                    h = dict(cam.health or {})
+                    silent = now - cam.last_seen_at > SILENT_AFTER
+                    if silent and not h.get("silent_since"):
+                        h["silent_since"] = cam.last_seen_at.isoformat()
+                        cam.health = h
+                        await audit.record(db, actor_type="service", actor_id="camera-health", action="camera.silent",
+                                           record_type="camera", record_id=cam.id,
+                                           detail={"last_seen_at": cam.last_seen_at.isoformat()})
+                if now - last_purge > timedelta(hours=1):
+                    last_purge = now
+                    await db.execute(delete(GpsFix).where(GpsFix.at < now - timedelta(days=settings.gps_keep_days)))
+                await db.commit()
+        except Exception as e:  # noqa: BLE001 - the watch must not die
+            log.warning("camera silence check failed: %s", type(e).__name__)
+        await asyncio.sleep(every_s)

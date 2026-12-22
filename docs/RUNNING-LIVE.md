@@ -1,0 +1,108 @@
+# Running live
+
+How to run cameras all day, what each piece checks, and what the state's IT team must
+set up before real officers use it. For recording trial footage, see FIELD-CAPTURE-GUIDE.md.
+
+## 1. A camera feed
+
+One program per camera, on the computer that receives its video (in the control room or
+a small computer in the vehicle):
+
+```
+cd vision
+export INGEST_URL=https://<server>   INGEST_TOKEN=<from the server's .env>
+export CAMERA_STREAM='rtsp://user:password@10.0.0.5:554/stream1'   # not on the command line
+uv run python -m pipeline.live --camera cameras/jsr-z1-01.json --stream
+```
+
+- The stream is recorded in 10-minute pieces. Each frame is stamped with the moment it
+  arrived. A piece is checked as soon as it is complete, so a case appears 10 to 15
+  minutes after the event. That is near real time, enough for challans. It cannot stop a
+  vehicle at the next junction.
+- If the stream drops, it reconnects: after 2 s, then 4, 8, and so on, up to every minute.
+  A camera that vanishes is noticed within 10 s.
+- Pieces that produced a case are kept 30 days for court (`KEEP_DAYS`). The rest are
+  deleted once checked.
+- Memory cards, NVR exports and bodycam docks use `--watch FOLDER` instead of `--stream`.
+  A file is taken once it has stopped growing for 30 s. Done files are remembered in
+  `FOLDER/.processed.json`, so a restart does not send a file twice.
+- Run it as a service that restarts on failure (systemd on Linux, launchd on a Mac). It
+  stops cleanly on SIGTERM and tells the server it was stopped.
+
+Speed: on a laptop CPU, a 1080p stream with `--tiles` is slower than real time, and the
+"Waiting" figure on Camera health keeps growing. The answer is a GPU on the receiving
+computer, or `--every 3`, or no `--tiles` on close cameras. Camera health shows which
+cameras need it.
+
+## 2. The time on each frame
+
+The challan and the Section 63 certificate state where each time came from, and how far
+that clock was from standard time.
+
+- The receiving computer checks its clock every 30 minutes against `samay1.nic.in` or
+  `samay2.nic.in` (NIC, following NPL's national time). Set `NTP_SERVERS` to the state data
+  centre's own server if it has one. Check by hand: `uv run python -m pipeline.clock`.
+- **The computer must keep automatic time (NTP) on.** The check measures the clock; it
+  does not set it.
+- **Live streams** are timed by the receiving computer, the clock that is checked. This
+  is the strongest form.
+- **Memory cards** carry the camera's own time, which we cannot check from here. Those
+  cases say "Not checked", and the challan says so. To make them strong, set the camera to
+  NTP where it can be set. Otherwise, each time the card is collected, photograph the
+  camera's clock beside a phone showing standard time, and keep that photograph with the
+  card log.
+- A frame more than 30 s off cannot become a challan. 2 s to 30 s off is shown as
+  "Slightly off" on the case.
+
+## 3. GPS from a patrol vehicle
+
+Two ways, depending on what the vehicle has:
+
+- **The phone page.** An officer in the vehicle opens **Vehicle GPS** on a phone, chooses
+  the vehicle's camera and taps Start. The phone sends its position every second, in a
+  batch every 10 s. If the network drops it holds the readings (in memory, not on the
+  phone) and sends them later. Keep the screen on, the phone on charge, and the phone on
+  the dashboard. The page needs the site on https.
+- **A tracker or the camera's own log.** A device can post to `/api/v1/ingest/gps` with the
+  ingest token. A GPX or CSV log copied with the footage goes in through `--gps-dir`.
+
+A frame is placed by the reading nearest its time, within 3 s and accurate to 30 m.
+Otherwise the case cannot become a challan. Raw readings are deleted after 30 days
+(`GPS_KEEP_DAYS`). Each case keeps the position of its own frames.
+
+## 4. Camera health
+
+Supervisors and administrators see **Camera health**: each camera's last report, last
+frame, video waiting, clock offset and, for vehicles, the last GPS. A camera silent for
+5 minutes shows a red strip on every screen. It is recorded once in the audit log
+(`camera.silent`), and its return is recorded too (`camera.back`).
+
+| Status | Means | Do |
+|---|---|---|
+| Silent | no report for 5 min, stream down, or the software was stopped | send someone; check power and network |
+| Falling behind | more than 15 min of video waiting | GPU, `--every 3`, or fewer tiles |
+| Clock | not checked, or more than 2 s off | turn on automatic time on that computer |
+| No GPS | vehicle camera with no position for 5 min | start Vehicle GPS on the phone |
+
+## 5. Sign-in
+
+- Sessions end after **15 minutes without use** (`IDLE_MINUTES`). A warning appears one
+  minute before. Cookies end after `SESSION_HOURS` in any case.
+- **Two-step sign-in.** Each officer can switch it on under *Password* (their account
+  page). They scan a QR code with any authenticator app and get 8 one-time recovery
+  codes. The state administrator then turns on *Two-step sign-in for every officer* in
+  Administration → Rules. From then on, officers without it can only set it up. An
+  administrator must set up their own first; the switch refuses otherwise.
+- For a lost phone, the officer uses a recovery code, or an administrator in their area
+  presses **Reset 2-step** on the Officers list. Every step is in the audit log.
+
+## Before real officers use it
+
+1. The server on https with `COOKIE_SECURE=true`, strong `SESSION_SECRET` and
+   `INGEST_TOKEN`, and the `PII_ENCRYPTION_KEY` held by the state. The server refuses to start
+   otherwise.
+2. Two-step sign-in required for every officer.
+3. Automatic time on every receiving computer. Camera health shows no "Clock" warnings.
+4. Every fixed camera surveyed (Administration → Cameras and locations). Every vehicle
+   has a phone or tracker sending GPS.
+5. A week with Camera health all green before the first challan.

@@ -15,7 +15,7 @@ from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
 from app.models import AuditEntry, Case, CitizenReport
-from app.services import cases, challan_map, location
+from app.services import cases, challan_map, frame_clock, location
 
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(require(Permission.CASE_READ))])
 
@@ -66,6 +66,7 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
         "evidence_hashes": cases.evidence_hashes(c),
         "ai_check": c.ai_check,
         "location": location.of_case(c),
+        "time_source": frame_clock.of_case(c),
         "detections": [
             {"id": str(d.id), "observed_at": d.observed_at.isoformat(), "confidence": round(d.confidence, 3),
              "track_id": d.track_id, "boxes": d.boxes, "model_versions": d.model_versions,
