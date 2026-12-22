@@ -195,11 +195,11 @@ function Connection({ c, onSaved }: { c: IntegrationRow; onSaved: () => void }) 
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           {c.fields.map((f) => (
             <div key={f.key}><label className="label">{f.label}</label>
-              <input className="input" value={config[f.key] ?? ""} placeholder={f.hint} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} /></div>
+              <input className="input" autoComplete="off" data-1p-ignore data-lpignore="true" name={`cfg-${f.key}`} value={config[f.key] ?? ""} placeholder={f.hint} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} /></div>
           ))}
           {c.secret_label && (
             <div><label className="label">{c.secret_label}</label>
-              <input className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={c.secret_set ? "Saved. Type to replace it." : ""} /></div>
+              <input className="input" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" name="connection-secret" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={c.secret_set ? "Saved. Type to replace it." : ""} /></div>
           )}
           <p className="text-xs2 text-muted sm:col-span-2">Needed first: {c.needs}</p>
         </div>

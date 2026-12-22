@@ -148,10 +148,25 @@ async def save(db: AsyncSession, actor: Officer, key: str, *, mode: str, config:
     allowed = {f.key for f in c.fields}
     row.mode = mode
     row.config = {k: str(v).strip()[:300] for k, v in config.items() if k in allowed}
+    if key == "indicus":
+        import re
+
+        ws_id = row.config.get("workspace_id", "")
+        if ws_id and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", ws_id.lower()):
+            raise ValueError("The workspace ID should look like 9c4bf380-9ae0-4456-b7ac-4a188a6849ed (36 characters).")
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", row.config.get("image_doc_type") or "traffic_frame"):
+            raise ValueError("The image check type is a short name like traffic_frame (small letters, digits, _).")
     if key == "maps" and mode == "live":
         from app.services import challan_map
 
         challan_map.check_source(row.config.get("tile_url", ""))  # MapSourceError is a ValueError
+    if secret_value and key == "indicus":
+        import re
+
+        secret_value = secret_value.strip()
+        if not re.fullmatch(r"[a-z]+_[0-9a-f]{8}\.[A-Za-z0-9_-]{20,}", secret_value):
+            raise ValueError("That is not an Indicus API key (they look like agp_1a2b3c4d.xxxx). "
+                             "If the browser filled this box in by itself, clear it and paste the key.")
     if secret_value:
         row.secret_encrypted = crypto.encrypt_json({"secret": secret_value})
     row.updated_by_id = actor.id
@@ -194,7 +209,7 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
         else:
             try:
                 async with httpx.AsyncClient(timeout=8) as http:
-                    r = await http.get(f"{url}/api/health")
+                    r = await http.get(f"{url}/health")
                 ok, msg = r.status_code == 200, f"Indicus answered {r.status_code}."
                 if ok and await feature_on(db, "photo_forensics"):
                     async with httpx.AsyncClient(timeout=8, headers={
@@ -202,7 +217,8 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
                             "X-Workspace-Id": row.config.get("workspace_id", "")}) as http:
                         f = await http.get(f"{url}{settings.indicus_api_prefix}/forensics/detectors")
                     if f.status_code != 200:
-                        ok, msg = False, (f"Indicus answered, but Forensic AI is not open to this key ({f.status_code}). "
+                        why = f.text[:160].replace("\n", " ")
+                        ok, msg = False, (f"Indicus answered, but Forensic AI is not open to this key ({f.status_code}: {why}). "
                                           "Turn on Forensic AI for the workspace, or switch the forensic check off.")
                 if ok and await feature_on(db, "ai_image_check"):
                     from app.services import image_check  # no model is called: this only defines the type

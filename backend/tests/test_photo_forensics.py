@@ -34,7 +34,7 @@ async def indicus_live(client, world, monkeypatch):
     FakeForensics.seen = []
     await login(client, world["users"]["admin"])
     await client.put("/api/v1/settings/integrations/indicus", json={
-        "mode": "live", "config": {"base_url": "http://indicus.test", "workspace_id": "w"}, "secret": "test-key-not-real"})
+        "mode": "live", "config": {"base_url": "http://indicus.test", "workspace_id": "00000000-0000-4000-8000-000000000001"}, "secret": "agp_00000000.test-key-not-real-xxxxxxxx"})
     client.cookies.clear()
     yield
     await login(client, world["users"]["admin"])

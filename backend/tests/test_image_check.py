@@ -42,8 +42,8 @@ async def ai_on(client, world, monkeypatch):
     FakeIndicus.sent, FakeIndicus.types, FakeIndicus.refuse_types = [], [], False
     await login(client, world["users"]["admin"])
     await client.put("/api/v1/settings/integrations/indicus", json={
-        "mode": "live", "config": {"base_url": "http://indicus.test", "workspace_id": "w"},
-        "secret": "test-key-not-real"})
+        "mode": "live", "config": {"base_url": "http://indicus.test", "workspace_id": "00000000-0000-4000-8000-000000000001"},
+        "secret": "agp_00000000.test-key-not-real-xxxxxxxx"})
     yield
     await login(client, world["users"]["admin"])
     await client.put("/api/v1/settings/integrations/indicus", json={"mode": "off", "config": {}})
@@ -140,3 +140,20 @@ async def test_connection_test_with_a_key_that_cannot_make_types(client, world, 
     FakeIndicus.types = [{"key": "traffic_frame"}]  # an Indicus admin ran the snippet
     r = (await client.post("/api/v1/settings/integrations/indicus/test")).json()
     assert r["last_test_ok"] and "is there" in r["last_test_message"]
+
+
+async def test_indicus_settings_refuse_autofilled_values(client, world):
+    await login(client, world["users"]["admin"])
+    base = {"base_url": "https://indicus.test", "workspace_id": "00000000-0000-4000-8000-000000000001"}
+    try:
+        r = await client.put("/api/v1/settings/integrations/indicus", json={
+            "mode": "live", "config": {**base, "workspace_id": "c4bf380-9ae0-4456-b7ac-4a188a6849ed"}})
+        assert r.status_code == 422 and "36 characters" in r.text
+        r = await client.put("/api/v1/settings/integrations/indicus", json={
+            "mode": "live", "config": {**base, "image_doc_type": "admin.state"}})
+        assert r.status_code == 422
+        r = await client.put("/api/v1/settings/integrations/indicus", json={
+            "mode": "live", "config": base, "secret": "my-login-password"})
+        assert r.status_code == 422 and "not an Indicus API key" in r.text
+    finally:
+        await client.put("/api/v1/settings/integrations/indicus", json={"mode": "off", "config": {}})
