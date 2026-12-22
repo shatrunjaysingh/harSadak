@@ -81,9 +81,10 @@ def main() -> None:
     if a.tiles:
         detector = TiledDetector(Detector(conf=0.3), tile=a.tiles, overlap=a.tiles // 5)
     tracker = Tracker(MOTOR)  # vehicles are tracked; riders are matched to them each frame
-    rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0)
+    rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0, checks_per_s=fps / a.every)
     budget: dict[int, int] = {}  # minute of video -> candidates sent, to cap the model calls
-    versions = {"detector": detector.version(), "faces": "yunet-2023mar+head-fallback",
+    versions = {"detector": detector.version(), "runtime": getattr(detector, "base", detector).backend,
+                "faces": "yunet-2023mar+head-fallback",
                 "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1"}
 
     OUT.mkdir(exist_ok=True)

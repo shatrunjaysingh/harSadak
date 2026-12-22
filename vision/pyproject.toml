@@ -8,6 +8,11 @@ dependencies = [
     "opencv-python-headless>=4.10",
 ]
 
+[project.optional-dependencies]
+# Faster detection on Intel/AMD servers (and Apple-silicon Macs). Not for Intel Macs:
+# OpenVINO stopped making them in 2025.
+fast = ["openvino>=2026 ; sys_platform != 'darwin' or platform_machine == 'arm64'"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

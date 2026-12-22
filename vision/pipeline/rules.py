@@ -79,7 +79,12 @@ def box_dict(d: Det | Track, label: str | None = None, score: float | None = Non
 
 class Rules:
     def __init__(self, lanes: list[Lane], frame_h: int, helmet=None, min_frames: int = 4,
-                 helmet_candidates: bool = False, min_rider_px: int = 60) -> None:
+                 helmet_candidates: bool = False, min_rider_px: int = 60, checks_per_s: float | None = None) -> None:
+        if checks_per_s:
+            # Seen for at least 0.3 s, whatever share of frames is checked: 4 checks at every
+            # 2nd frame of 25 fps (as before), 2 at every 5th. Counting checks instead lost
+            # 2 of 3 wrong-side cases when checking fewer frames.
+            min_frames = max(2, round(0.3 * checks_per_s))
         self.lanes, self.frame_h, self.helmet, self.min_frames = lanes, frame_h, helmet, min_frames
         self.helmet_candidates, self.min_rider_px = helmet_candidates and helmet is None, min_rider_px
 

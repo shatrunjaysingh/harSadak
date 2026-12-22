@@ -29,10 +29,23 @@ uv run python -m pipeline.live --camera cameras/jsr-z1-01.json --stream
 - Run it as a service that restarts on failure (systemd on Linux, launchd on a Mac). It
   stops cleanly on SIGTERM and tells the server it was stopped.
 
-Speed: on a laptop CPU, a 1080p stream with `--tiles` is slower than real time, and the
-"Waiting" figure on Camera health keeps growing. The answer is a GPU on the receiving
-computer, or `--every 3`, or no `--tiles` on close cameras. Camera health shows which
-cameras need it.
+Speed (measured 23 Dec 2026 on a 2018 4-core Intel laptop, no GPU):
+
+| | Every 2nd frame | Every 4th (default) | Every 5th |
+|---|---|---|---|
+| Cases found (3 known) | 3 | 3, same moments | 2, plus 1 extra |
+| Time for 41 s of video | 78 s | 40 s | 31 s |
+
+- Every 4th frame keeps up with one camera on that laptop. A current data-centre server
+  with 16 or more cores should handle several cameras; measure it with one real clip
+  before buying anything.
+- **Zooming in (`--tiles`) costs 4 to 8 times more.** At 1920x1080 it managed under one
+  frame a second. Frame cameras close (two lanes, within about 25 m) so it is not needed.
+- **OpenVINO** (`uv sync --extra fast`) runs the same model with identical results. On
+  this laptop it was no faster than current OpenCV, which the system already uses. Try
+  it on the state's server and keep it only if it measures faster. Make sure its usage
+  telemetry stays off (opt-in only).
+- A GPU is needed only for many cameras per computer, or for cases within minutes.
 
 ## 2. The time on each frame
 

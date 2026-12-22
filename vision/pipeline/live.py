@@ -263,7 +263,8 @@ def main() -> None:
     src.add_argument("--watch", type=Path, help="folder where video files arrive")
     ap.add_argument("--spool", type=Path, help="where live pieces are written (default: spool/<camera>)")
     ap.add_argument("--segment", type=int, default=600, help="seconds per piece (default 600)")
-    ap.add_argument("--every", type=int, default=2)
+    ap.add_argument("--every", type=int, default=4,
+                    help="check every Nth frame (default 4: at 25 fps, as accurate as 2 in tests, twice as fast; 5 lost cases)")
     ap.add_argument("--tiles", type=int, default=0)
     ap.add_argument("--gps-dir", help="watch mode, vehicle cameras: folder of GPS logs from the same trip")
     ap.add_argument("--keep-dir", help="where pieces with cases are kept (default: <folder>/kept)")

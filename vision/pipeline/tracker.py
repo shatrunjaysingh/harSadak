@@ -39,7 +39,7 @@ class Tracker:
     def update(self, frame_no: int, dets: list[Det]) -> tuple[list[Track], list[Track]]:
         """Returns (active tracks matched this frame, tracks that just ended)."""
         dets = [d for d in dets if d.label in self.labels]
-        pairs = sorted(((iou(t.box, d.box), ti, di) for ti, t in enumerate(self.tracks)
+        pairs = sorted(((self._match(t, d.box, frame_no), ti, di) for ti, t in enumerate(self.tracks)
                         for di, d in enumerate(dets) if t.label == d.label), reverse=True)
         used_t, used_d, matched = set(), set(), []
         for score, ti, di in pairs:
@@ -65,6 +65,25 @@ class Tracker:
                     ended.append(t)
         self.tracks = [t for t in self.tracks if t not in ended]
         return matched, ended
+
+    def _match(self, t: Track, box: tuple[float, ...], frame_no: int) -> float:
+        """Overlap with where the vehicle should be now, moving at its speed so far. Without
+        this, checking fewer frames breaks a fast vehicle's track into pieces too short to
+        judge (seen at every 5th frame: 2 of 3 wrong-side cases lost)."""
+        score = iou(t.box, box)
+        if len(t.history) >= 2:
+            (f0, b0), (f1, b1) = t.history[-2], t.history[-1]
+            k = (frame_no - f1) / max(1, f1 - f0)
+            pred = tuple(b1[i] + (b1[i] - b0[i]) * k for i in range(4))
+            score = max(score, iou(pred, box))
+        if score < self.min_iou:
+            # A new track's first step: near enough, for its size, is the same vehicle.
+            cx, cy = (t.box[0] + t.box[2]) / 2, (t.box[1] + t.box[3]) / 2
+            dx, dy = (box[0] + box[2]) / 2 - cx, (box[1] + box[3]) / 2 - cy
+            diag = ((t.box[2] - t.box[0]) ** 2 + (t.box[3] - t.box[1]) ** 2) ** 0.5
+            if len(t.history) == 1 and (dx * dx + dy * dy) ** 0.5 < 0.5 * diag:
+                score = self.min_iou
+        return score
 
     def flush(self) -> list[Track]:
         ended, self.tracks = self.tracks, []

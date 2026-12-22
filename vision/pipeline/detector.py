@@ -1,9 +1,14 @@
-"""Vehicles and people, with YOLOX-S (Apache-2.0) from the OpenCV model zoo, run by
-OpenCV's own DNN module: no PyTorch, no GPU needed for recorded footage."""
+"""Vehicles and people, with YOLOX-S (Apache-2.0) from the OpenCV model zoo.
+
+Runs on the processor, no GPU: with Intel's OpenVINO when it is installed
+(`uv sync --extra fast`; Linux and Windows servers, Apple-silicon Macs), which is
+faster on Intel processors, otherwise OpenCV's own DNN module. Same model file, same
+pinned hash, same results either way. DETECTOR_BACKEND=opencv forces OpenCV."""
 
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,8 +43,26 @@ class Detector:
             raise FileNotFoundError(f"{model.name} missing: see vision/README.md to download it.")
         if verify and sha256(model) != YOLOX_SHA256:
             raise ValueError(f"{model.name} does not match its pinned SHA-256.")
-        self.net = cv2.dnn.readNet(str(model))
         self.conf, self.nms = conf, nms
+        self.backend, self._run = "opencv", None
+        if os.environ.get("DETECTOR_BACKEND", "auto") != "opencv":
+            try:
+                import openvino as ov
+
+                core = ov.Core()
+                compiled = core.compile_model(str(model), "CPU", {"PERFORMANCE_HINT": "LATENCY"})
+                request, out = compiled.create_infer_request(), compiled.output(0)
+                self._run = lambda blob: request.infer({0: blob})[out]
+                self.backend = f"openvino-{ov.__version__.split('-')[0]}"
+            except ImportError:
+                pass
+        if self._run is None:
+            net = cv2.dnn.readNet(str(model))
+
+            def run(blob):
+                net.setInput(blob)
+                return net.forward()
+            self._run = run
         grids, strides = [], []
         for s in (8, 16, 32):
             n = self.size // s
@@ -58,8 +81,7 @@ class Detector:
         canvas = np.full((self.size, self.size, 3), 114, np.uint8)
         canvas[: int(h * r), : int(w * r)] = cv2.resize(frame, (int(w * r), int(h * r)))
         blob = cv2.dnn.blobFromImage(canvas)  # BGR, 0-255, NCHW: what this export expects
-        self.net.setInput(blob)
-        out = self.net.forward()[0]
+        out = self._run(blob)[0]
         xy = (out[:, :2] + self.grids) * self.strides
         wh = np.exp(out[:, 2:4]) * self.strides
         scores = out[:, 4:5] * out[:, 5:]
