@@ -1,0 +1,260 @@
+# Sajag — Phase 0 build plan (Jharkhand demo)
+
+> **Sajag (सजग, “alert”)** — “हर सड़क पर सजग”, alert on every road.
+> Plan written December 2026. Background research: `docs/TRAFFIC-ENFORCEMENT.md` in the IndicusAI repo.
+> Status: plan only, nothing built. Not legal advice; the legal points below must be confirmed with Jharkhand’s legal department.
+
+## Decisions so far
+
+| Decision | Choice |
+|---|---|
+| Product shape | **A separate application** with its own UI and brand. It calls Indicus over its API in the background. |
+| Who logs in where | Officers and state staff use **only Sajag**. Nobody from the state logs into Indicus or sees its UI. |
+| Officer approval | Lives **in Sajag**, recorded under the officer’s name. Indicus run approvals time out after 300 s (`APPROVAL_TIMEOUT_SECONDS` in `backend/app/services/runner.py`) and record the API key’s user, so they cannot be the legal approval. |
+| Vision | **Built by us**, as a separate service on its own GPU machine, with licences that allow selling it. |
+| First state | **Jharkhand**; pilot city Ranchi or Dhanbad. |
+| Code | **A new repository, `sajag`**, not inside the Indicus repo. |
+| Citizen phone app | Citizens record a photo or video of a violation; Sajag sends the owner a **warning, never a challan**. |
+
+## What Phase 0 must prove
+
+Phase 0 is a demo for Jharkhand’s Transport Commissioner and the traffic police, not a product yet. In about **4 weeks**, show this end to end on real footage from a Jharkhand road:
+
+1. Video in → Sajag finds two-wheelers with **no helmet (rider or pillion)**, **triple riding** and **wrong-side driving**, and reads the plate.
+2. Each finding becomes a **case** with evidence frames, the plate checked against a mock VAHAN record (make, model, colour).
+3. An **officer** opens the case in Sajag, approves or rejects it with a reason.
+4. Sajag produces a **challan PDF** with the evidence, a draft **BSA Section 63 certificate**, and a **notice in Hindi, Santali (Ol Chiki) and English**.
+5. A screen shows the figures a state is now judged on: detections, share approved, share rejected and why.
+
+Faces are blurred in everything an officer or citizen sees. No real challan is issued in Phase 0, and nothing goes to NIC.
+
+**Earlier I said 3 weeks. Building our own vision model makes it 4**, because we have to collect and label footage and train two models.
+
+## How Sajag is put together
+
+```
+ Video files / camera clips
+          │
+          ▼
+ ┌────────────────────┐   detections + frames   ┌───────────────────────────┐
+ │  Sajag Vision      │ ──────────────────────▶ │  Sajag App (backend)      │
+ │  (GPU service)     │                         │  cases · evidence · audit │
+ │  detect · track ·  │                         │  mock VAHAN · challan PDF │
+ │  helmet · plate ·  │                         └──────┬──────────────┬─────┘
+ │  face blur         │                                │              │
+ └────────────────────┘                     officer UI │              │ Indicus API
+                                                       ▼              ▼ (service key)
+                                             ┌──────────────┐  ┌──────────────────────┐
+                                             │  Sajag web   │  │  Indicus agents      │
+                                             │  (officers)  │  │  notice writer ·     │
+                                             └──────────────┘  │  certificate drafter │
+                                                               └──────────────────────┘
+```
+
+Four deployable parts, all in a **new repository, `sajag`** (separate from Indicus, so a state can be given Sajag without the Indicus code):
+
+| Part | Stack | Why |
+|---|---|---|
+| `sajag/vision` | Python, ONNX Runtime (GPU), OpenCV | Runs on the GPU machine; same model files later run on vehicle units |
+| `sajag/app` | Python, FastAPI, SQLAlchemy, Postgres | Same stack as Indicus, so the team already knows it |
+| `sajag/web` | Next.js, React, Tailwind | Same as the Indicus frontend; its own brand and layout |
+| `sajag/mobile` | React Native (Expo), TypeScript, Android first | Citizen reporting app; needs reliable camera, GPS and large uploads, which a web wrapper does poorly |
+
+Evidence files (frames, clips, PDFs) go behind a small storage interface: local disk in Phase 0, an S3-compatible store in the state data centre later.
+
+## The vision service
+
+### What it detects in Phase 0
+
+| Violation | How | Needs our own training? |
+|---|---|---|
+| Triple riding | Detect people and motorcycles, count riders whose box sits on each motorcycle | No: works with a general detector |
+| Wrong-side driving | Track each vehicle across frames; compare its direction with the lane direction drawn once per camera | No |
+| No helmet (rider, pillion) | Crop each rider’s head, classify: helmet / no helmet | **Yes** |
+| Number plate | Find the plate, then read it | **Yes**: Indian plates, including two-wheeler two-line plates |
+| Face blur | Detect faces and blur them in every saved image | No |
+
+We do **not** claim to detect whether a helmet is certified or the strap is fastened; video cannot show that reliably. Phase 0 is “no helmet at all”. Speeding stays with certified radar, as the law requires.
+
+### Models and licences
+
+Everything we ship must allow commercial use and sale to a government.
+
+| Job | Model | Licence |
+|---|---|---|
+| Detect people, motorcycles, cars, plates | **YOLOX** (Megvii) | Apache-2.0 |
+| Track across frames | **ByteTrack** | MIT |
+| Helmet classifier | Small image classifier (e.g. MobileNetV3 or EfficientNet-B0 from torchvision) fine-tuned on our crops | BSD-3 (torchvision) |
+| Read plates | **PaddleOCR** recognition model, fine-tuned on Indian plates | Apache-2.0 |
+| Find faces to blur | **YuNet** (OpenCV Model Zoo) | MIT |
+
+**Do not use in the product:**
+- **Ultralytics YOLOv5/v8/v11**: AGPL-3.0, needs a paid licence to sell. AnnotateMe uses YOLOv8 for pre-labelling; that is fine inside our labelling tool, but no Ultralytics weights go into Sajag.
+- **YOLOv7**: GPL-3.0.
+- **InsightFace models** (SCRFD and others): non-commercial only.
+- **Public datasets with research-only terms** (likely including IIIT Hyderabad’s IDD and many Kaggle helmet sets): fine for reading and comparison, not for training what we sell. Check each licence before use.
+
+Each model file is stored with its version and checksum, and every detection records the model versions that produced it, so a challan can always say which model flagged it.
+
+### Footage and labelling
+
+We need our own labelled Jharkhand footage. Plan for about **8–10 hours of video** from 3–4 locations in Ranchi (day, dusk, night, rain if possible), giving roughly:
+- **15,000–20,000 rider head crops** for the helmet classifier;
+- **5,000+ plate crops** for plate detection and reading.
+
+How we collect it matters, because faces and plates are personal data under the DPDP Act:
+- **Best:** footage from the state’s existing cameras, under a letter from Jharkhand Police or the Transport Department for this demo. It also proves the system on the state’s own cameras.
+- **Until then:** our own camera at a few public spots, faces blurred when the video is taken in, raw video kept only on an encrypted disk, deleted after training, and a short written note of the purpose.
+- **Staged clips** with consenting volunteers (our own riders, with and without helmets, wrong-side runs) for the live demo, so no member of the public appears in the pitch.
+
+**Label in AnnotateMe** (our own annotation platform) with three label sets: plate box and plate text, head box with helmet / no-helmet, motorcycle box. Target two labellers per image on a 10% sample to measure agreement.
+
+### Quality gates (internal, not promises to the state)
+
+Measured on held-out footage from a location the models never trained on:
+
+| Check | Phase 0 gate |
+|---|---|
+| “No helmet” flags that an officer would agree with (precision) | ≥ 90% |
+| Plates read exactly right on clear frames | ≥ 80% (VIOLA reports about 81%) |
+| Faces left unblurred in saved images | 0 in a 500-image audit |
+| Wrong owner after the VAHAN make/colour check | 0 in the demo set |
+
+Low-confidence cases are never dropped silently: they go to the officer marked “low confidence”, and a missed plate goes to manual entry.
+
+### Hardware
+
+- **Phase 0:** one workstation or cloud machine with an NVIDIA GPU (e.g. an L4 or RTX 4090), processing recorded video, not live feeds.
+- **Later (Phase 3, vehicle cameras):** NVIDIA Jetson Orin units on police vehicles, running the same ONNX models through TensorRT.
+
+## The Sajag app
+
+### Case life cycle
+
+```
+detected → plate_checked → ready_for_review → approved ──→ challan_issued → notified → paid / appealed → closed
+                                     │
+                                     └──→ rejected (reason recorded)
+```
+
+Phase 0 stops at `notified` (a generated notice, not sent).
+
+### Main records
+
+| Record | Key fields |
+|---|---|
+| `Camera` | id, place, GPS, lane direction drawn on a sample frame, owner (state / police vehicle) |
+| `Detection` | camera, time, violation type, boxes, confidence, model versions, evidence file ids |
+| `EvidenceFile` | kind (frame, clip, plate crop, PDF), storage path, **SHA-256**, created at |
+| `VehicleLookup` | plate, result from (mock) VAHAN: make, model, colour, owner name, address, match / mismatch |
+| `Case` | detections, plate, status, priority, confidence band |
+| `OfficerDecision` | case, **officer id and name**, approve / reject, reason, time, the evidence hashes the officer saw |
+| `Challan` | case, offence and MV Act section, fine, PDF evidence id, certificate evidence id |
+| `Notice` | challan, language, text, PDF id |
+| `AuditEntry` | actor, action, record, time, **hash of the previous entry** (append-only chain) |
+
+### Rules that are fixed in code, not left to AI
+
+- **Only an officer can approve a case.** No API, schedule or batch path can approve. There is no “approve all”.
+- **The audit write is part of the same transaction** as the action. If the audit entry cannot be written, the action fails.
+- **Evidence is never deleted while a case or appeal is open.** Footage with no violation is deleted after a set period (7 days proposed).
+- Officers log in to Sajag with their own accounts and roles (reviewing officer, supervisor, administrator). In the pilot this can link to the state’s login system.
+
+### Officer review screen
+
+One case at a time: best frame and short clip, plate crop with the plate as read (editable), the VAHAN record beside it with any mismatch in red **and** in words, violation type, confidence. Buttons: **Approve**, **Reject** (with a fixed list of reasons plus free text), **Need more evidence**. Keyboard shortcuts, so an officer can clear a case in under 30 seconds.
+
+## Citizen reporting app (warnings only)
+
+Citizens see violations everywhere cameras don’t. The app lets them report one; Sajag checks it and sends the vehicle owner a **warning**, not a fine.
+
+### Why warnings, not challans
+
+- A phone is **not an approved device** under CMVR Rule 167A, and courts and MoRTH (May 2026) have refused challans based on phone footage. A warning carries no penalty, so it needs no approved device.
+- It still does what the research says matters: the rider learns they **can be seen anywhere**.
+- Repeat warnings for the same vehicle, and clusters of reports at one place, tell the police **where to send patrols and interceptors**, which can then issue lawful challans (Layer 2).
+
+### How a report flows
+
+```
+capture in app → upload → Sajag Vision checks it → plate checked against VAHAN → reviewer check → warning by SMS / WhatsApp
+                                                                                      └→ repeat vehicle or hotspot → flagged for patrol
+```
+
+### Rules
+
+| Rule | Why |
+|---|---|
+| **Capture only inside the app**, never from the gallery | Time, GPS and a SHA-256 hash are taken at the moment of capture, so footage cannot be edited or reused. Indicus Forensic AI checks can be run on doubtful uploads. |
+| **No recording while driving** | The app warns and blocks capture above walking speed unless the reporter confirms they are a passenger. A safety app must not cause crashes. |
+| **The reporter stays anonymous** to the vehicle owner | The warning never names or shows the reporter. |
+| **Faces blurred**, plates kept | Same as every other Sajag image. |
+| **A person checks before any warning goes out** in Phase 0–1 | Low volume at first; later, AI-checked reports with random sampling. |
+| **No cash rewards** | Delhi’s Traffic Prahari pays up to ₹50,000 a month; paying per report invites people to film for money. We use thanks and badges instead. |
+| **Abuse limits** | Phone-number login with OTP, a daily report limit, and reporters whose reports are often rejected lose priority. |
+| **Warning text** | Hindi, Santali and English templates: what was seen, where and when, the risk, and that a repeat may lead to enforcement. |
+
+### What the reporter sees
+
+Record → choose violation (no helmet, triple riding, wrong side, other) → send. Later: “checked, warning sent” or “could not confirm”, with the reason.
+
+### When
+
+The app adds about **2 weeks** to Phase 0 (weeks 5–6, after the camera pipeline works, because it reuses the same vision, plate check and review screen). It makes a strong demo moment: a phone in the commissioner’s hand, a report, and a warning arriving on a test number.
+
+## What Indicus does in Phase 0
+
+Sajag calls Indicus with a service key, using the existing API:
+- `POST /api/v1/agents/{agent_id}/runs` to start a run, with the case details as input;
+- `GET /api/v1/runs/{run_id}/events` to stream the result.
+
+Two agents, set up by our team in a Sajag workspace:
+
+| Agent | Input | Output | Human check |
+|---|---|---|---|
+| **Notice writer** | Approved challan fields | Notice text in Hindi, Santali (Ol Chiki) and English | Notices are built from **fixed templates translated by a human translator**; the agent fills in the case details and checks the result, it does not write free text. Santali especially needs a native speaker’s sign-off on every template. |
+| **Certificate drafter** | Evidence list with hashes, camera, officer | Draft BSA Section 63 certificate | The officer signs it; the draft is never final on its own. |
+
+Neither agent has tools that act on anything, so the auto-approve behaviour for API runs (`backend/app/services/runner.py:904`) does not affect Phase 0. **It must be fixed before Phase 1**, when the citizen helpline agent can send messages.
+
+### Indicus work needed (shared with the election apps)
+
+| Item | Needed by |
+|---|---|
+| Runs started through the API must not auto-approve tool calls | Phase 1 |
+| Webhook to tell an outside app when a run finishes | Phase 1 (Phase 0 uses the events stream) |
+| Small Python client for outside apps (Sajag, election apps) | Phase 0, nice to have |
+| An install that runs entirely in an Indian state data centre | Pilot |
+
+## Schedule (camera pipeline in 4 weeks, citizen app in 2 more)
+
+| Week | Vision | App and web |
+|---|---|---|
+| **1** | Pipeline on general detector + tracker: triple riding and wrong-side working on sample video. Start footage collection. | New `sajag` repo. Case model, evidence store with hashes, audit chain, mock VAHAN with sample records. Officer login. |
+| **2** | Label in AnnotateMe: heads and plates. Face blur in place. | Officer review screen. Detections → cases. Reject reasons. |
+| **3** | Train helmet classifier and plate reader. Measure against the gates. | Challan PDF and draft certificate. Indicus notice writer and certificate drafter connected. Templates sent for translation. |
+| **4** | Run the full demo set end to end; fix the worst errors. | Results screen (detections, approved, rejected and why). Demo script and a 5-minute recorded walkthrough. |
+| **5** | Check uploaded phone clips (shaky, vertical, close up) | Citizen app: capture with time, GPS and hash; upload; OTP login. |
+| **6** | Tune for phone footage | Warning flow by SMS / WhatsApp through Indicus; reporter status screen; repeat-vehicle and hotspot list. |
+
+## What we need from Jharkhand (or before we ask)
+
+- A contact in the Transport Department or traffic police for the demo.
+- If possible, a letter allowing us to use footage from 2–3 existing cameras in Ranchi or Dhanbad for the demo.
+- Later (pilot): NIC e-Challan and VAHAN access through the state, reviewing officers, IRAD crash data.
+
+## Risks
+
+| Risk | What we do |
+|---|---|
+| Helmet or plate accuracy too low on night footage | Demo on day and dusk footage; show night as “in progress” honestly; low-confidence cases go to officers, never dropped. |
+| Collecting road footage without a state letter | Blur faces at intake, keep raw video encrypted and short-lived, use staged clips for the pitch. |
+| Santali notice quality | Human-translated templates only; native-speaker sign-off. |
+| Jharkhand figures in the pitch | News reports say 4,114 deaths in 2024 and 3,550 in January–September 2026; check against state data before the pitch. |
+| Building vision ourselves takes longer than planned | The vision service has one interface; a partner’s detections can be fed in instead without changing the app. |
+
+## After Phase 0
+
+- **Phase 1:** take in detections from one existing camera vendor in Jharkhand; real officer review; export to NIC e-Challan (by file, then by API once the state grants access); citizen helpline on WhatsApp and voice through Indicus.
+- **Phase 2:** random patrol planner using IRAD crash data.
+- **Phase 3:** Sajag Vision on 20–50 police vehicles.

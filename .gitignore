@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+# Node
+node_modules/
+.next/
+.expo/
+# Footage, models and evidence never go in git
+*.mp4
+*.mov
+*.avi
+*.onnx
+*.engine
+*.pt
+data/
+footage/
+evidence/
