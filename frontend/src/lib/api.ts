@@ -60,11 +60,49 @@ export type CaseSummary = {
 
 export type Box = { label: string; box: [number, number, number, number]; score?: number };
 
+export type CaseLocation =
+  | { status: "uncertain"; problems: string[] }
+  | {
+      status: "ok";
+      lat: number;
+      lon: number;
+      accuracy_m: number | null;
+      source: "camera_survey" | "device_gps";
+      device: string;
+      surveyed_at?: string;
+      gps_at?: string;
+      road?: string | null;
+      heading_deg?: number | null;
+      speed_kmh?: number | null;
+      backfilled?: boolean;
+    };
+
+export type CameraRow = {
+  id: string;
+  name: string;
+  place: string;
+  kind: string;
+  mobile: boolean;
+  jurisdiction_path: string;
+  device_approval_ref: string | null;
+  lat: number | null;
+  lon: number | null;
+  road: string | null;
+  heading_deg: number | null;
+  accuracy_m: number | null;
+  note: string | null;
+  surveyed_at: string | null;
+  surveyed_by: string | null;
+  location_status: "surveyed" | "not_surveyed" | "per_frame_gps";
+  frames: number;
+};
+
 export type CaseDetail = Omit<CaseSummary, "detections"> & {
   detections: Detection[];
   camera: { id: string; name: string; place: string; kind: string; device_approval_ref: string | null };
   offence: { label: string; label_hi: string; section: string; fine_inr: number };
   evidence_hashes: string[];
+  location: CaseLocation;
   ai_check: null | {
     status: "done" | "failed" | "unavailable";
     outcome?: "yes" | "no" | "unsure";
@@ -363,6 +401,10 @@ export const adminApi = {
   decideAppeal: (id: string, decision: "upheld" | "cancelled", note: string) =>
     call<{ status: string }>(`/appeals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   impact: () => call<Impact>("/results/impact"),
+  cameras: () => call<CameraRow[]>("/cameras"),
+  createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
+  surveyCamera: (id: string, body: Record<string, unknown>) =>
+    call<CameraRow>(`/cameras/${id}/location`, { method: "PUT", body: JSON.stringify(body) }),
 };
 
 export const ownerApi = {

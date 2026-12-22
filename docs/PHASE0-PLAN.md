@@ -390,3 +390,19 @@ Each citizen photo goes to **Indicus Forensic AI** (`/forensics/check`). It runs
 - Only the verdict is kept. The file's own metadata (camera, software, GPS, times) is never stored, because it can identify the reporter.
 - **In the Indicus workspace:** turn Forensic AI on, and set retention so content is not kept. Otherwise Indicus stores the original, faces and location included.
 - Videos are not checked yet.
+
+## Location evidence for court (22 Dec 2026)
+
+Every evidence frame carries its own location, **frozen when it arrives**. Re-surveying a camera later never moves an old case.
+
+| Device | Where the location comes from | Usable when |
+|---|---|---|
+| Pole camera, city CCTV, toll | The camera's **surveyed position**, taken by an officer standing at it (Administration → Cameras and locations, "Use this phone's GPS"), with the officer's name, the time and the accuracy | Surveyed to 15 m or better |
+| Patrol vehicle, bus, body camera, drone | The **device's GPS for that frame**, from the GPS log recorded with the video (`--gps log.csv` or `.gpx` in the camera software) | Within 3 s of the frame and accurate to 30 m |
+
+- **No certain location, no challan.** Such a case shows "Location uncertain" and can only be rejected or sent back for more evidence.
+- **The challan states** the coordinates (WGS 84, 6 decimals), the accuracy, how it was located (survey or GPS, with the time), the road, and the camera's facing or the vehicle's speed and heading.
+- **The draft Section 63 BSA certificate** states the same location for the records.
+- **Still to do:**
+  - A map on the challan, drawn from the state's own OpenStreetMap tile server so no case location goes to an outside map service.
+  - Recording how each device keeps its clock right (GPS or NTP time), for the certificate.

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import UTC, datetime
 import secrets
 from pathlib import Path
 
@@ -63,6 +64,18 @@ CAMERAS = [
     ("DEMO-ESB-Z2-01", "Demo roadside camera 5", "Jamshedpur Zone 2, demo location E", "JH/ESB/Z2"),
 ]
 
+# Demo survey positions (lat, lon, road, facing). Invented: a real camera is surveyed
+# by an officer standing at it, in Administration -> Cameras.
+SURVEY = {
+    "DEMO-RNC-Z1-01": (23.36412, 85.32601, "Main Road (demo)", 180),
+    "DEMO-RNC-Z2-01": (23.40391, 85.32085, "Kanke Road (demo)", 0),
+    "DEMO-DHN-Z1-01": (23.79571, 86.43042, "Bank More road (demo)", 90),
+    "DEMO-ESB-Z1-01": (22.79702, 86.18301, "Bistupur main road (demo)", 270),
+    "DEMO-ESB-Z2-01": (22.83398, 86.21502, "Mango bridge road (demo)", 200),
+}
+# A demo patrol vehicle camera: no fixed position, GPS on every frame.
+MOBILE = ("DEMO-ESB-MU-01", "Demo patrol vehicle camera", "Jamshedpur Zone 1, mobile unit", "JH/ESB/Z1")
+
 # Invented demo sites. Real ones come from the traffic police and IRAD black spots.
 SITES = [
     ("Demo site: market junction", "JH/RNC/Z1", 3.0, "Many two-wheelers, crashes in the evening"),
@@ -106,8 +119,24 @@ async def main() -> None:
             if j.geo is None and path in GEO:
                 j.geo = {**GEO[path], "approximate": True}
         for cid, name, place, path in CAMERAS:
-            if await db.get(Camera, cid) is None:
-                db.add(Camera(id=cid, name=name, place=place, jurisdiction_path=path, kind="demo", lanes=TWO_WAY))
+            cam = await db.get(Camera, cid)
+            if cam is None:
+                cam = Camera(id=cid, name=name, place=place, jurisdiction_path=path, kind="demo", lanes=TWO_WAY)
+                db.add(cam)
+            if cam.surveyed_at is None and cid in SURVEY:
+                cam.lat, cam.lon, cam.road, cam.heading_deg = SURVEY[cid]
+                cam.location_accuracy_m, cam.surveyed_at = 5.0, datetime.now(UTC)
+                cam.location_note = "Demo position, not surveyed on the ground"
+        if await db.get(Camera, MOBILE[0]) is None:
+            db.add(Camera(id=MOBILE[0], name=MOBILE[1], place=MOBILE[2], jurisdiction_path=MOBILE[3], kind="vehicle",
+                          lanes=[]))
+        await db.flush()
+        # Demo frames recorded before the location register: give them their camera's demo position.
+        from app.models import Detection
+        from app.services import location
+        for det in (await db.execute(select(Detection).where(Detection.location.is_(None)))).scalars():
+            cam = await db.get(Camera, det.camera_id)
+            det.location = {**location.for_frame(cam, det.observed_at, None), "backfilled": True}
         have = set((await db.execute(select(PatrolSite.name))).scalars())
         for name, path, weight, note in SITES:
             if name not in have:

@@ -13,13 +13,14 @@ from .rules import Violation
 
 
 def post(base_url: str, token: str, camera_id: str, v: Violation, observed_at: datetime, source_video: str,
-         model_versions: dict[str, str]) -> dict:
+         model_versions: dict[str, str], gps: dict | None = None) -> dict:
     ok, jpg = cv2.imencode(".jpg", v.evidence, [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
         raise RuntimeError("could not encode the evidence frame")
     meta = {"camera_id": camera_id, "observed_at": observed_at.isoformat(), "violation": v.violation,
             "confidence": v.confidence, "track_id": f"t{v.track_id}", "source_video": source_video,
-            "frame_index": v.frame_index, "boxes": v.boxes, "model_versions": model_versions, "extra": v.extra}
+            "frame_index": v.frame_index, "boxes": v.boxes, "model_versions": model_versions, "extra": v.extra,
+            "gps": gps}
     r = httpx.post(f"{base_url}/api/v1/ingest/detections", headers={"Authorization": f"Bearer {token}"},
                    data={"meta": json.dumps(meta)}, files={"frame": ("frame.jpg", jpg.tobytes(), "image/jpeg")},
                    timeout=30)

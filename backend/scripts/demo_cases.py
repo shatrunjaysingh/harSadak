@@ -60,7 +60,12 @@ CASES = [
     ("DEMO-ESB-Z1-01", "triple_riding", 3, 0, 0.86),
     ("DEMO-ESB-Z1-01", "no_helmet", 2, 1, 0.9),
     ("DEMO-ESB-Z2-01", "no_helmet", 1, 0, 0.82),
+    ("DEMO-ESB-MU-01", "triple_riding", 3, 1, 0.87),   # patrol vehicle, good GPS
+    ("DEMO-ESB-MU-01", "triple_riding", 3, 0, 0.8),    # patrol vehicle, poor GPS: location uncertain
 ]
+
+# Demo GPS for the patrol vehicle camera (invented positions along a Jamshedpur road).
+GPS_ACCURACY = {"DEMO-ESB-MU-01": [6.0, 48.0]}
 
 
 def main(base: str, only: str = "") -> None:
@@ -71,7 +76,13 @@ def main(base: str, only: str = "") -> None:
                 continue
             for k in range(2):  # two frames of the same vehicle
                 jpg, boxes = frame(n * 10 + k, riders, helmets)
-                meta = {"camera_id": cam, "observed_at": (now - timedelta(minutes=40 * n - k)).isoformat(),
+                at = now - timedelta(minutes=40 * n - k)
+                gps = None
+                if cam in GPS_ACCURACY:
+                    acc = GPS_ACCURACY[cam][[c for c in CASES if c[0] == cam].index(CASES[n])]
+                    gps = {"lat": round(22.80020 + n * 0.0004, 6), "lon": round(86.19010 + k * 0.0001, 6),
+                           "accuracy_m": acc, "at": at.isoformat(), "speed_kmh": 28.0, "heading_deg": 85.0}
+                meta = {"camera_id": cam, "observed_at": at.isoformat(), "gps": gps,
                         "violation": violation, "confidence": conf, "track_id": f"demo-{n}",
                         "source_video": "synthetic-demo", "frame_index": 100 + k * 6, "boxes": boxes,
                         "model_versions": {"detector": "synthetic-demo"}}

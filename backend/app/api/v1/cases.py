@@ -15,7 +15,7 @@ from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
 from app.models import AuditEntry, Case, CitizenReport
-from app.services import cases
+from app.services import cases, location
 
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(require(Permission.CASE_READ))])
 
@@ -65,11 +65,12 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
         "offence": {"label": o.label, "label_hi": o.label_hi, "section": o.section, "fine_inr": o.fine_inr},
         "evidence_hashes": cases.evidence_hashes(c),
         "ai_check": c.ai_check,
+        "location": location.of_case(c),
         "detections": [
             {"id": str(d.id), "observed_at": d.observed_at.isoformat(), "confidence": round(d.confidence, 3),
              "track_id": d.track_id, "boxes": d.boxes, "model_versions": d.model_versions,
              "frame": {"id": str(d.frame.id), "sha256": d.frame.sha256}, "frame_index": d.frame_index,
-             "extra": d.extra}
+             "extra": d.extra, "location": d.location}
             for d in c.detections
         ],
         # The vehicle only. Owner name, address and phone are never sent to the browser.

@@ -23,7 +23,7 @@ from app.config import settings
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES, REJECT_REASONS
 from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
-from app.services import challan_pdf, evidence_store, integrations, vehicle_registry
+from app.services import challan_pdf, evidence_store, integrations, location, vehicle_registry
 
 CLOSED = {"approved", "rejected", "challan_issued", "warning_issued", "ai_pending", "ai_cleared"}
 _NUMBER_LOCK = 7_400_212
@@ -79,6 +79,7 @@ class DetectionIn:
     plate: str | None = None
     plate_confidence: float | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    gps: dict[str, Any] | None = None
 
 
 async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[Case, bool]:
@@ -116,7 +117,8 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
     db.add(Detection(case_id=case.id, camera_id=d.camera_id, observed_at=d.observed_at, violation=d.violation,
                      confidence=d.confidence, track_id=d.track_id, boxes=d.boxes,
                      model_versions=d.model_versions, frame_evidence_id=frame.id, source_video=d.source_video,
-                     frame_index=d.frame_index, extra=d.extra or {}))
+                     frame_index=d.frame_index, extra=d.extra or {},
+                     location=location.for_frame(camera, d.observed_at, d.gps)))
     await db.flush()
     await audit.record(
         db, actor_type="service", actor_id="vision",
@@ -191,6 +193,10 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
             raise CaseError("A registration record must be found for the plate before approval.")
         if not vehicle_match_confirmed:
             raise CaseError("Confirm that the vehicle in the evidence matches the registration record.")
+        if location.of_case(case)["status"] != "ok":
+            raise CaseError("Where this happened is not certain enough for a challan: "
+                            + " ".join(location.of_case(case)["problems"])
+                            + " Reject it or ask for more evidence.")
     else:
         if not reason_code or reason_code not in REJECT_REASONS:
             raise CaseError("Choose a reason.")
@@ -236,6 +242,7 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
         record_source=lk.source,
         camera={"id": cam.id, "name": cam.name, "place": cam.place, "kind": cam.kind,
                 "device_approval_ref": cam.device_approval_ref},
+        where=location.of_case(case),
         observed_at=case.observed_at,
         officer={"full_name": officer.full_name, "designation": officer.designation, "badge_no": officer.badge_no},
         decided_at=dec.decided_at, frame=evidence_store.read(best.frame), boxes=best.boxes,

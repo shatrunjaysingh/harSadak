@@ -1,9 +1,9 @@
 "use client";
 
-import { CheckCircle2, CircleAlert, Copy, FileUp, KeyRound, Plus, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert, Copy, Crosshair, FileUp, KeyRound, Plus, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { ROLE_NAME, adminApi, can, type AreaRow, type AuditRow, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
+import { ROLE_NAME, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
 import { when } from "@/lib/format";
 
 function useLoad<T>(fn: () => Promise<T>) {
@@ -398,6 +398,9 @@ const ACTION: Record<string, string> = {
   "appeal.cancelled": "Appeal: challan cancelled", "integration.updated": "Connection changed", "integration.tested": "Connection tested",
   "feature.updated": "Module switched", "policy.updated": "Rule changed", "area.programme_set": "Study area set",
   "patrol.plan_viewed": "Patrol plan viewed", "data.imported": "Data loaded",
+  "camera.created": "Camera added", "camera.updated": "Camera changed", "camera.surveyed": "Camera position surveyed",
+  "case.ai_checked": "AI second look", "case.reopened": "Reopened after AI clearing",
+  "report.forensics_checked": "Photo forensic check",
 };
 
 export function AuditTab() {
@@ -440,5 +443,145 @@ export function AuditTab() {
       </div>
       {next && <button className="btn-ghost mt-3" onClick={() => more(next)}>Older entries</button>}
     </div>
+  );
+}
+
+// --- cameras: the location register ---------------------------------------------------
+
+const KIND_NAME: Record<string, string> = {
+  fixed: "Pole camera", cctv: "City CCTV", vehicle: "Patrol vehicle / bus", bodycam: "Body camera",
+  drone: "Drone", toll: "Toll plaza", demo: "Demo",
+};
+
+export function CamerasTab() {
+  const { officer, areas } = useOfficer();
+  const fn = useCallback(() => adminApi.cameras(), []);
+  const { data, error, load } = useLoad(fn);
+  const [surveying, setSurveying] = useState<CameraRow | null>(null);
+  const [adding, setAdding] = useState(false);
+  const zones = areas.filter((a) => a.level === "zone");
+  const writer = can(officer, "camera:write");
+
+  return (
+    <div>
+      <div className="flex items-start justify-between gap-4">
+        <p className="subtle">
+          Every device and where it is. A challan states this position in court, so it is surveyed by an officer standing
+          at the camera. Mobile devices (vehicles, body cameras) have no fixed position: each frame carries its own GPS.
+        </p>
+        {writer && <button className="btn-primary shrink-0" onClick={() => setAdding(!adding)}><Plus size={15} /> Add camera</button>}
+      </div>
+      {adding && <NewCamera zones={zones} onDone={() => { setAdding(false); load(); }} />}
+      {surveying && <Survey cam={surveying} onDone={() => { setSurveying(null); load(); }} />}
+      {error && <p className="mt-3 text-danger">{error}</p>}
+      <div className="card mt-4 overflow-hidden p-0">
+        <table className="w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
+            {["Camera", "Kind", "Area", "Position", "Surveyed", "Rule 167A", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {data?.map((c) => (
+              <tr key={c.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                <td className="px-4 py-2.5"><div className="mono font-medium">{c.id}</div><div className="text-xs2 text-muted">{c.place}</div></td>
+                <td className="px-4 py-2.5">{KIND_NAME[c.kind] ?? c.kind}</td>
+                <td className="mono px-4 py-2.5">{c.jurisdiction_path}</td>
+                <td className="px-4 py-2.5">
+                  {c.location_status === "per_frame_gps" ? <span className="badge-info">GPS on every frame</span>
+                    : c.location_status === "surveyed" ? (
+                      <><span className="mono">{c.lat?.toFixed(5)}, {c.lon?.toFixed(5)}</span><span className="text-muted"> ±{c.accuracy_m} m</span>
+                        {c.road && <div className="text-xs2 text-muted">{c.road}{c.heading_deg != null && ` · facing ${Math.round(c.heading_deg)}°`}</div>}</>
+                    ) : <span className="badge-warning">Not surveyed: no challans</span>}
+                </td>
+                <td className="px-4 py-2.5 text-xs2 text-muted">
+                  {c.surveyed_at ? <>{when(c.surveyed_at)}<br />{c.surveyed_by ?? c.note ?? ""}</> : "—"}
+                </td>
+                <td className="px-4 py-2.5 text-xs2">{c.device_approval_ref ?? <span className="text-muted">Not recorded</span>}</td>
+                <td className="px-4 py-2.5 text-right">
+                  {writer && !c.mobile && <button className="btn-secondary" onClick={() => setSurveying(c)}>{c.surveyed_at ? "Re-survey" : "Survey"}</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Survey({ cam, onDone }: { cam: CameraRow; onDone: () => void }) {
+  const [f, setF] = useState({ lat: "", lon: "", accuracy_m: "", heading_deg: cam.heading_deg?.toString() ?? "", road: cam.road ?? "", note: "" });
+  const [gps, setGps] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  /** Watches the GPS until it settles (15 m or better, or 45 seconds), keeping the best reading. */
+  function fromGps() {
+    if (!("geolocation" in navigator)) return setGps("This device has no GPS. Type the position from a survey instrument.");
+    let best: GeolocationPosition | null = null;
+    setGps("Waiting for the GPS to settle… stand at the camera, in the open.");
+    const id = navigator.geolocation.watchPosition((p) => {
+      if (!best || p.coords.accuracy < best.coords.accuracy) best = p;
+      setF((x) => ({ ...x, lat: best!.coords.latitude.toFixed(6), lon: best!.coords.longitude.toFixed(6), accuracy_m: best!.coords.accuracy.toFixed(1) }));
+      setGps(`Best so far ±${best.coords.accuracy.toFixed(0)} m${best.coords.accuracy <= 15 ? ": good enough to save." : ". Keep waiting."}`);
+      if (best.coords.accuracy <= 5) navigator.geolocation.clearWatch(id);
+    }, (e) => setGps(e.code === e.PERMISSION_DENIED ? "Location is not allowed for this site in the browser." : "No GPS reading."),
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 45000 });
+    setTimeout(() => navigator.geolocation.clearWatch(id), 45000);
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await adminApi.surveyCamera(cam.id, {
+        lat: Number(f.lat), lon: Number(f.lon), accuracy_m: Number(f.accuracy_m),
+        heading_deg: f.heading_deg === "" ? null : Number(f.heading_deg), road: f.road || null, note: f.note || null,
+      });
+      onDone();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not save."); }
+  }
+
+  return (
+    <form onSubmit={save} className="card mt-3 space-y-3 p-4">
+      <div className="font-medium">Survey {cam.id} <span className="text-muted">· {cam.place}</span></div>
+      <button type="button" className="btn-secondary" onClick={fromGps}><Crosshair size={15} /> Use this phone&apos;s GPS</button>
+      {gps && <p className="text-sm2 text-muted">{gps}</p>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div><label className="label">Latitude</label><input className="input mono" value={f.lat} onChange={set("lat")} placeholder="23.364120" required /></div>
+        <div><label className="label">Longitude</label><input className="input mono" value={f.lon} onChange={set("lon")} placeholder="85.326010" required /></div>
+        <div><label className="label">Accuracy (m)</label><input className="input" value={f.accuracy_m} onChange={set("accuracy_m")} placeholder="15 or better" required /></div>
+        <div><label className="label">Facing (degrees from north)</label><input className="input" value={f.heading_deg} onChange={set("heading_deg")} placeholder="e.g. 180 = facing south" /></div>
+        <div className="sm:col-span-2"><label className="label">Road</label><input className="input" value={f.road} onChange={set("road")} placeholder="e.g. Main Road, near Firayalal Chowk" /></div>
+      </div>
+      <div><label className="label">Note</label><input className="input" value={f.note} onChange={set("note")} placeholder="e.g. Pole on the north side, 3 m from the kerb" maxLength={300} /></div>
+      {error && <p className="text-danger" role="alert">{error}</p>}
+      <p className="text-xs2 text-muted">Saved with your name and the time. Cases already recorded keep the position they were recorded with.</p>
+      <div className="flex gap-2"><button className="btn-primary">Save position</button><button type="button" className="btn-ghost" onClick={onDone}>Cancel</button></div>
+    </form>
+  );
+}
+
+function NewCamera({ zones, onDone }: { zones: { path: string; name: string }[]; onDone: () => void }) {
+  const [f, setF] = useState({ id: "", name: "", place: "", kind: "fixed", jurisdiction_path: zones[0]?.path ?? "", device_approval_ref: "" });
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try { await adminApi.createCamera(f); onDone(); } catch (err) { setError(err instanceof Error ? err.message : "Could not add it."); }
+  }
+  return (
+    <form onSubmit={submit} className="card mt-3 grid gap-3 p-4 sm:grid-cols-3">
+      <div><label className="label">Camera ID</label><input className="input mono uppercase" value={f.id} onChange={set("id")} placeholder="RNC-FIRAYALAL-01" required /></div>
+      <div><label className="label">Name</label><input className="input" value={f.name} onChange={set("name")} required /></div>
+      <div><label className="label">Place</label><input className="input" value={f.place} onChange={set("place")} placeholder="Firayalal Chowk, towards Lalpur" required /></div>
+      <div><label className="label">Kind</label>
+        <select className="input" value={f.kind} onChange={set("kind")}>{Object.entries(KIND_NAME).filter(([k]) => k !== "demo").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+      <div><label className="label">Zone</label>
+        <select className="input" value={f.jurisdiction_path} onChange={set("jurisdiction_path")}>{zones.map((z) => <option key={z.path} value={z.path}>{z.name}</option>)}</select></div>
+      <div><label className="label">Rule 167A approval</label><input className="input" value={f.device_approval_ref} onChange={set("device_approval_ref")} placeholder="State notification no." /></div>
+      {error && <p className="text-danger sm:col-span-3">{error}</p>}
+      <div className="sm:col-span-3"><button className="btn-primary">Add camera</button></div>
+    </form>
   );
 }

@@ -29,6 +29,8 @@ class DetectionMeta(BaseModel):
     plate: str | None = None
     plate_confidence: float | None = None
     extra: dict[str, Any] = {}
+    #: Mobile devices: the GPS for this frame {lat, lon, accuracy_m, at, speed_kmh, heading_deg}.
+    gps: dict[str, Any] | None = None
 
 
 @router.post("/detections", status_code=201)

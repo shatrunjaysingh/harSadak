@@ -1,12 +1,12 @@
 "use client";
 
-import { Cable, FileClock, MapPinned, Send, SlidersHorizontal, Users } from "lucide-react";
+import { Cable, Cctv, FileClock, MapPinned, Send, SlidersHorizontal, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { can } from "@/lib/api";
-import { AreasTab, AuditTab, ConnectionsTab, OfficersTab, OutboxTab, RulesTab } from "./tabs";
+import { AreasTab, AuditTab, CamerasTab, ConnectionsTab, OfficersTab, OutboxTab, RulesTab } from "./tabs";
 
-type Tab = "officers" | "connections" | "rules" | "areas" | "outbox" | "audit";
+type Tab = "officers" | "cameras" | "connections" | "rules" | "areas" | "outbox" | "audit";
 
 /** Administration, the Indicus /admin layout: one page, a tab per job, each tab shown
  *  to the people whose permission it needs. The server checks the same permissions. */
@@ -14,6 +14,7 @@ export default function AdminPage() {
   const { officer } = useOfficer();
   const TABS: { id: Tab; label: string; icon: typeof Users; allowed: boolean }[] = [
     { id: "officers", label: "Officers and roles", icon: Users, allowed: can(officer, "officer:read") },
+    { id: "cameras", label: "Cameras and locations", icon: Cctv, allowed: can(officer, "camera:write") },
     { id: "connections", label: "Government connections", icon: Cable, allowed: can(officer, "integration:write") },
     { id: "rules", label: "Rules and modules", icon: SlidersHorizontal, allowed: can(officer, "feature:write") },
     { id: "areas", label: "Pilot and control areas", icon: MapPinned, allowed: can(officer, "feature:write") },
@@ -46,6 +47,7 @@ export default function AdminPage() {
       </div>
       <div className="mt-5">
         {tab === "officers" && <OfficersTab />}
+        {tab === "cameras" && <CamerasTab />}
         {tab === "connections" && <ConnectionsTab />}
         {tab === "rules" && <RulesTab />}
         {tab === "areas" && <AreasTab />}

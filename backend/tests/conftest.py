@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import io
 import os
 import tempfile
@@ -67,8 +69,11 @@ async def world():
         for path, level in ((st, "state"), (dist, "district"), (z1, "zone"), (z2, "zone")):
             db.add(Jurisdiction(path=path, name=path, level=level))
         lanes = [{"polygon": [[0, 0], [640, 0], [640, 480], [0, 480]], "direction": [0, 1]}]
-        db.add(Camera(id=f"CAM-{s}-1", name="cam 1", place="Zone 1 place", jurisdiction_path=z1, lanes=lanes))
-        db.add(Camera(id=f"CAM-{s}-2", name="cam 2", place="Zone 2 place", jurisdiction_path=z2, lanes=lanes))
+        surveyed = {"lat": 23.36412, "lon": 85.32601, "location_accuracy_m": 5.0, "surveyed_at": datetime.now(UTC)}
+        db.add(Camera(id=f"CAM-{s}-1", name="cam 1", place="Zone 1 place", jurisdiction_path=z1, lanes=lanes, **surveyed))
+        db.add(Camera(id=f"CAM-{s}-2", name="cam 2", place="Zone 2 place", jurisdiction_path=z2, lanes=lanes, **surveyed))
+        db.add(Camera(id=f"CAM-{s}-M", name="mobile", place="Zone 1 patrol", jurisdiction_path=z1, kind="vehicle", lanes=[]))
+        db.add(Camera(id=f"CAM-{s}-U", name="unsurveyed", place="Zone 1 new pole", jurisdiction_path=z1, lanes=lanes))
         people = {}
         for key, role, path in (("z1", "reviewer", z1), ("z2", "reviewer", z2), ("sup", "supervisor", dist),
                                 ("admin", "state_admin", st), ("dadmin", "admin", dist), ("z1b", "reviewer", z1),
@@ -79,7 +84,7 @@ async def world():
             db.add(o)
             people[key] = o
         await db.commit()
-    return {"s": s, "z1": z1, "z2": z2, "dist": dist, "cam1": f"CAM-{s}-1", "cam2": f"CAM-{s}-2",
+    return {"s": s, "z1": z1, "z2": z2, "dist": dist, "cam1": f"CAM-{s}-1", "cam2": f"CAM-{s}-2", "mobile": f"CAM-{s}-M", "unsurveyed": f"CAM-{s}-U",
             "users": {k: v.username for k, v in people.items()}}
 
 
@@ -90,13 +95,14 @@ def jpeg(seed: int = 0) -> bytes:
 
 
 async def ingest(client: AsyncClient, camera: str, *, track: str = "t1", video: str = "v1.mp4", seed: int = 0,
-                 violation: str = "triple_riding", conf: float = 0.91, extra: dict | None = None) -> dict:
+                 violation: str = "triple_riding", conf: float = 0.91, extra: dict | None = None,
+                 gps: dict | None = None) -> dict:
     import json
 
     meta = {"camera_id": camera, "observed_at": "2026-12-22T10:00:00+05:30", "violation": violation,
             "confidence": conf, "track_id": track, "source_video": video, "frame_index": 10,
             "boxes": [{"label": "motorcycle", "box": [100, 100, 300, 400], "score": 0.9}],
-            "model_versions": {"detector": "test"}, "extra": extra or {}}
+            "model_versions": {"detector": "test"}, "extra": extra or {}, "gps": gps}
     r = await client.post("/api/v1/ingest/detections", data={"meta": json.dumps(meta)},
                           files={"frame": ("f.jpg", jpeg(seed), "image/jpeg")}, headers=INGEST)
     assert r.status_code == 201, r.text

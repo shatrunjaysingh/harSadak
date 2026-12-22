@@ -112,3 +112,24 @@ def test_helmet_candidates_only_when_asked_and_riders_are_big_enough():
     got = run_c(two)
     assert [(v.violation, v.extra["candidate"]) for v in got] == [("no_helmet", True)]
     assert run_c(two, min_px=400) == []  # too far away to judge: not sent
+
+
+def test_gps_log_gives_each_frame_its_position(tmp_path):
+    from datetime import datetime
+
+    from pipeline.gps import GpsTrack
+
+    log = tmp_path / "drive.csv"
+    log.write_text("time,lat,lon,accuracy_m,speed_kmh,heading_deg\n"
+                   "2026-12-22T10:00:00+05:30,22.7970,86.1830,5,30,270\n"
+                   "2026-12-22T10:00:01+05:30,22.7972,86.1830,7,30,270\n"
+                   "2026-12-22T10:00:09+05:30,22.7990,86.1830,5,30,270\n")
+    t = GpsTrack.load(log)
+    mid = t.at(datetime.fromisoformat("2026-12-22T10:00:00.500+05:30"))
+    assert mid["lat"] == 22.7971 and mid["accuracy_m"] == 7 and mid["interpolated"]
+    assert t.at(datetime.fromisoformat("2026-12-22T10:00:05+05:30")) is None  # 4 s from any reading
+    gpx = tmp_path / "drive.gpx"
+    gpx.write_text('<gpx><trk><trkseg><trkpt lat="22.8" lon="86.2"><time>2026-12-22T04:30:00Z</time>'
+                   "<hdop>1.2</hdop></trkpt></trkseg></trk></gpx>")
+    g = GpsTrack.load(gpx).at(datetime.fromisoformat("2026-12-22T10:00:01+05:30"))
+    assert g["lat"] == 22.8 and g["accuracy_m"] == 6.0

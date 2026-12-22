@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Float, String
+import uuid
+
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, utcnow
@@ -13,8 +15,17 @@ class Camera(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # e.g. RNC-KANTATOLI-01
     name: Mapped[str] = mapped_column(String(128))
     place: Mapped[str] = mapped_column(String(256))
+    #: The surveyed position (services/location.py): set by an officer at the camera,
+    #: never guessed. Mobile devices have none: each frame carries its own GPS.
     lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     lon: Mapped[float | None] = mapped_column(Float, nullable=True)
+    road: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: Which way it looks, degrees from north.
+    heading_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    surveyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    surveyed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("officers.id"), nullable=True)
     #: The zone the camera is in, e.g. "JH/RNC/Z1".
     jurisdiction_path: Mapped[str] = mapped_column(String(64), index=True)
     #: What kind of device: fixed (pole camera) · cctv (city or Smart City feed) · vehicle (dashcam on a

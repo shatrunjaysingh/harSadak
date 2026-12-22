@@ -20,6 +20,7 @@ import cv2
 from . import ingest
 from .detector import Detector, TiledDetector
 from .faces import FaceBlur
+from .gps import GpsTrack
 from .helmet import HelmetClassifier
 from .rules import MOTOR, Lane, Rules
 from .tracker import Tracker
@@ -44,6 +45,7 @@ def main() -> None:
     ap.add_argument("--post", action="store_true", help="send violations to the backend")
     ap.add_argument("--max-seconds", type=float, default=0)
     ap.add_argument("--tiles", type=int, default=0, help="tile size in pixels, e.g. 640 or 320 (zooms in for wide or high cameras)")
+    ap.add_argument("--gps", type=Path, help="mobile cameras: the GPS log (CSV or GPX) recorded with the video")
     ap.add_argument("--helmet-candidates", type=int, default=0, metavar="PER_MINUTE",
                     help="with no helmet model: send up to N two-wheelers a minute for the AI second look (each costs a model call)")
     a = ap.parse_args()
@@ -57,6 +59,9 @@ def main() -> None:
     start = datetime.fromisoformat(a.start) if a.start else datetime.fromtimestamp(a.video.stat().st_mtime, IST)
 
     detector, blur, helmet = Detector(), FaceBlur(), HelmetClassifier.load()
+    track = GpsTrack.load(a.gps) if a.gps else None
+    if track:
+        print(f"GPS log: {len(track.fixes)} readings")
     if a.tiles:
         detector = TiledDetector(Detector(conf=0.3), tile=a.tiles, overlap=a.tiles // 5)
     tracker = Tracker(MOTOR)  # vehicles are tracked; riders are matched to them each frame
@@ -81,10 +86,13 @@ def main() -> None:
                         continue
                     budget[minute] = budget.get(minute, 0) + 1
                 at = start + timedelta(seconds=v.frame_index / fps)
+                fix = track.at(at) if track else None
                 rec = {"violation": v.violation, "track": v.track_id, "confidence": v.confidence,
-                       "frame": v.frame_index, "at": at.isoformat(), **v.extra}
+                       "frame": v.frame_index, "at": at.isoformat(), **v.extra, **({"gps": fix} if track else {})}
+                if track and fix is None:
+                    print(f"  (no GPS reading within 2 s of frame {v.frame_index}: its case cannot become a challan)")
                 if a.post:
-                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions)
+                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix)
                 violations.append(rec)
                 print(f"  {v.violation:14s} track {v.track_id:4d}  conf {v.confidence:.2f}  frame {v.frame_index}"
                       + (f"  -> case {rec['case']['case_number']}" if a.post else ""))

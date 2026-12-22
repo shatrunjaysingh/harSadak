@@ -72,7 +72,7 @@ class _Doc:
             self.page()
 
     def heading(self, text: str, size: int = 12) -> None:
-        self._need(size + 10)
+        self._need(size + 60)  # never leave a heading alone at the foot of a page
         self.c.setFont("Helvetica-Bold", size)
         self.c.drawString(M, self.y - size, text)
         self.y -= size + 8
@@ -96,13 +96,24 @@ class _Doc:
             self.line(cur, size)
 
     def rows(self, items: list[tuple[str, str]], size: float = 10) -> None:
+        width = W - 2 * M - 50 * mm
         for k, v in items:
-            self._need(size + 4)
+            lines, cur = [], ""
+            for word in str(v).split(" "):
+                trial = f"{cur} {word}".strip()
+                if cur and stringWidth(trial, "Helvetica", size) > width:
+                    lines.append(cur)
+                    cur = word
+                else:
+                    cur = trial
+            lines.append(cur)
+            self._need((size + 4) * len(lines))
             self.c.setFont("Helvetica-Bold", size)
             self.c.drawString(M, self.y - size, k)
             self.c.setFont("Helvetica", size)
-            self.c.drawString(M + 50 * mm, self.y - size, v)
-            self.y -= size + 4
+            for ln in lines:
+                self.c.drawString(M + 50 * mm, self.y - size, ln)
+                self.y -= size + 4
 
     def gap(self, h: float = 6) -> None:
         self.y -= h
@@ -131,7 +142,16 @@ class _Doc:
 def render(*, number: str, case_number: str, offence: Offence, plate: str, record: dict[str, Any],
            record_source: str, camera: dict[str, Any], observed_at: datetime, officer: dict[str, str],
            decided_at: datetime, frame: bytes, boxes: list[dict[str, Any]], evidence_hashes: list[str],
-           demo: bool) -> bytes:
+           demo: bool, where: dict[str, Any]) -> bytes:
+    from app.services import location
+
+    coords = location.text(where)
+    if where.get("source") == "device_gps":
+        how = f"GPS of mobile device {where['device']}, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
+        located_by = f"located by the GPS of the device, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
+    else:
+        how = f"Surveyed position of camera {where['device']}, surveyed {ist(datetime.fromisoformat(where['surveyed_at']))}"
+        located_by = f"the surveyed position of the device, surveyed {ist(datetime.fromisoformat(where['surveyed_at']))}"
     d = _Doc(demo)
     d.heading("e-Challan" + (" (DEMO)" if demo else ""), 18)
     d.line(f"Challan no. {number}     Case no. {case_number}", 10, bold=True)
@@ -157,6 +177,13 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
 
     d.heading("Where and when")
     d.rows([("Observed at", ist(observed_at)), ("Place", camera["place"]),
+            ("Location (WGS 84)", coords), ("How it was located", how),
+            *([("Road", where["road"])] if where.get("road") else []),
+            *([("Direction", f"camera facing {where['heading_deg']:.0f} degrees from north")]
+              if where.get("source") == "camera_survey" and where.get("heading_deg") is not None else []),
+            *([("Vehicle movement", f"{where['speed_kmh']:.0f} km/h, heading {where['heading_deg']:.0f} degrees")]
+              if where.get("source") == "device_gps" and where.get("speed_kmh") is not None
+              and where.get("heading_deg") is not None else []),
             ("Camera / device", f"{camera['id']} ({camera['kind']})"),
             ("Device approval (Rule 167A)", camera.get("device_approval_ref") or "Not recorded - demo footage")])
     d.gap()
@@ -181,7 +208,8 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d.gap()
     d.heading("Part A - by the person in charge of the device", 11)
     d.para(f"I, {officer['full_name']}, {officer['designation']} (badge {officer['badge_no']}), state that the "
-           f"electronic records listed below were produced by the device {camera['id']} at {camera['place']} in "
+           f"electronic records listed below were produced by the device {camera['id']} at {camera['place']} "
+           f"({coords}, {located_by}) in "
            "the ordinary course of its use for traffic enforcement; that the device was operating properly "
            "during the period of the records; and that the records were stored by the case management system, "
            "which identifies each file by its SHA-256 hash value, without alteration.", 10)
@@ -191,7 +219,8 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
         d.line(h, 7, indent=4)
     d.gap(4)
     d.rows([("Device", f"{camera['id']} - {camera['name']}"),
-            ("Device approval", camera.get("device_approval_ref") or "[to be filled]")], 9)
+            ("Device approval", camera.get("device_approval_ref") or "[to be filled]"),
+            ("Location of the records", f"{coords} ({'device GPS' if where.get('source') == 'device_gps' else 'surveyed camera position'})")], 9)
     d.gap(12)
     d.line("Signature: ______________________     Date: ____________     Place: ____________")
     d.gap(14)

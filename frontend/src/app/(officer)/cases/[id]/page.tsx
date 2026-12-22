@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, FileText, Lock, ScanSearch, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Check, FileText, Lock, ScanSearch, ShieldCheck, X, Copy } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -84,6 +84,7 @@ export default function CasePage() {
             <div className="text-xs2 text-muted">Device approval: {c.camera.device_approval_ref ?? "not recorded (demo device)"}</div>
           </div>
 
+          <LocationCard c={c} />
           <AiCheckCard c={c} editable={canDecide} onDone={load} />
           <PlateCard key={c.ai_check?.status ?? "none"} c={c} editable={canDecide} onDone={load} />
           <Checks c={c} />
@@ -172,6 +173,44 @@ function Notice({ caseId }: { caseId: string }) {
         {n.source === "indicus" ? "Worded by Indicus." : "Standard wording."} Name and number are filled in only when it is sent. Sending comes in the next phase.
       </p>
     </>
+  );
+}
+
+/** Where it happened, as the challan and the court certificate will state it. */
+function LocationCard({ c }: { c: CaseDetail }) {
+  const l = c.location;
+  if (l.status !== "ok") {
+    return (
+      <div className="card p-4" style={{ borderColor: "var(--warning)" }}>
+        <div className="flex items-center justify-between">
+          <div className="label">Location</div>
+          <span className="badge-warning">Uncertain</span>
+        </div>
+        <ul className="mt-1 space-y-0.5 text-sm2">{l.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+        <p className="mt-2 text-xs2 text-muted">Without a certain location this cannot become a challan. Reject it or ask for more evidence.</p>
+      </div>
+    );
+  }
+  const coords = `${l.lat.toFixed(6)}, ${l.lon.toFixed(6)}`;
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between">
+        <div className="label">Location</div>
+        <span className="badge-success">{l.source === "device_gps" ? "Device GPS" : "Surveyed camera"}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="mono font-medium">{coords}</span>
+        {l.accuracy_m != null && <span className="text-sm2 text-muted">±{Math.round(l.accuracy_m)} m</span>}
+        <button className="btn-ghost" onClick={() => navigator.clipboard.writeText(coords)} aria-label="Copy coordinates"><Copy size={13} /></button>
+      </div>
+      <div className="mt-1 text-sm2 text-muted">
+        {l.road && <>{l.road} · </>}
+        {l.source === "device_gps"
+          ? <>GPS of {l.device} at {l.gps_at ? when(l.gps_at) : "?"}{l.speed_kmh != null && <> · {Math.round(l.speed_kmh)} km/h</>}</>
+          : <>Camera {l.device}, surveyed {l.surveyed_at ? when(l.surveyed_at) : "?"}{l.heading_deg != null && <> · facing {Math.round(l.heading_deg)}°</>}</>}
+      </div>
+      {l.backfilled && <p className="mt-1 text-xs2 text-muted">Recorded before the location register: the camera&apos;s position was added afterwards.</p>}
+    </div>
   );
 }
 

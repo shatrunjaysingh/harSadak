@@ -66,6 +66,8 @@ class Detection(Base):
     source_video: Mapped[str | None] = mapped_column(String(256), nullable=True)
     frame_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Where this frame was taken, frozen on arrival (services/location.py).
+    location: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     case: Mapped[Case] = relationship(back_populates="detections")
