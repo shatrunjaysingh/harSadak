@@ -209,6 +209,10 @@ function LocationCard({ c }: { c: CaseDetail }) {
           ? <>GPS of {l.device} at {l.gps_at ? when(l.gps_at) : "?"}{l.speed_kmh != null && <> · {Math.round(l.speed_kmh)} km/h</>}</>
           : <>Camera {l.device}, surveyed {l.surveyed_at ? when(l.surveyed_at) : "?"}{l.heading_deg != null && <> · facing {Math.round(l.heading_deg)}°</>}</>}
       </div>
+      {/* Drawn by our server from the state's own map; the location is never sent to an outside map. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/api/v1/cases/${c.id}/map.png`} alt={`Map around ${coords}`} className="mt-3 w-full rounded"
+        style={{ border: "1px solid var(--border)" }} />
       {l.backfilled && <p className="mt-1 text-xs2 text-muted">Recorded before the location register: the camera&apos;s position was added afterwards.</p>}
     </div>
   );

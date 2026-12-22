@@ -23,7 +23,7 @@ from app.config import settings
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES, REJECT_REASONS
 from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
-from app.services import challan_pdf, evidence_store, integrations, location, vehicle_registry
+from app.services import challan_map, challan_pdf, evidence_store, integrations, location, vehicle_registry
 
 CLOSED = {"approved", "rejected", "challan_issued", "warning_issued", "ai_pending", "ai_cleared"}
 _NUMBER_LOCK = 7_400_212
@@ -237,12 +237,15 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
     cam = case.camera
     # The only place owner details are decrypted: to print them on the challan.
     record = {**(lk.vehicle or {}), **(crypto.decrypt_json(lk.owner_encrypted) if lk.owner_encrypted else {})}
+    where = location.of_case(case)
+    map_png, map_note = await challan_map.for_case(db, where)
     pdf = challan_pdf.render(
+        map_png=map_png, map_note=map_note,
         number=number, case_number=case.number, offence=offence, plate=case.plate or "", record=record,
         record_source=lk.source,
         camera={"id": cam.id, "name": cam.name, "place": cam.place, "kind": cam.kind,
                 "device_approval_ref": cam.device_approval_ref},
-        where=location.of_case(case),
+        where=where,
         observed_at=case.observed_at,
         officer={"full_name": officer.full_name, "designation": officer.designation, "badge_no": officer.badge_no},
         decided_at=dec.decided_at, frame=evidence_store.read(best.frame), boxes=best.boxes,

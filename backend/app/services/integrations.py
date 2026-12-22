@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -74,6 +75,16 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
                Field("dlt_entity_id", "DLT entity ID"), Field("warning_template_id", "DLT template ID: warning"),
                Field("challan_template_id", "DLT template ID: challan")),
               "API key", "A DLT-registered sender ID and templates in the department's name."),
+    Connector("maps", "Map server (state's own)", "State IT department / NIC",
+              "Draws the small map of the place on each challan and case. Only the state's own server is used, "
+              "so case locations never go to Google or another outside map service.",
+              ("off", "live"), "off",
+              (Field("tile_url", "Tile address or .mbtiles file",
+                     "https://maps.example.gov.in/{z}/{x}/{y}.png, or /data/jharkhand.mbtiles on this server"),
+               Field("attribution", "Map credit", "e.g. © OpenStreetMap contributors")),
+              "API key (only if the server needs one)",
+              "A tile server run by the state (OpenStreetMap data for Jharkhand, or Bhuvan / Survey of India "
+              "tiles), or an .mbtiles file of the state copied to this server. Until then a plain grid is drawn."),
     Connector("indicus", "Indicus AI platform", "IndicusAI",
               "Agent work: wording notices in Hindi and English, summaries, and later voice calls in Indian languages.",
               ("off", "live"), "off",
@@ -137,6 +148,10 @@ async def save(db: AsyncSession, actor: Officer, key: str, *, mode: str, config:
     allowed = {f.key for f in c.fields}
     row.mode = mode
     row.config = {k: str(v).strip()[:300] for k, v in config.items() if k in allowed}
+    if key == "maps" and mode == "live":
+        from app.services import challan_map
+
+        challan_map.check_source(row.config.get("tile_url", ""))  # MapSourceError is a ValueError
     if secret_value:
         row.secret_encrypted = crypto.encrypt_json({"secret": secret_value})
     row.updated_by_id = actor.id
@@ -159,6 +174,19 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
         ok, msg = True, "Using the built-in sample records. No real data."
     elif row.mode == "file":
         ok, msg = True, "Load a file below. No live connection is used."
+    elif key == "maps":
+        from app.models import Camera
+        from app.services import challan_map  # the map around one surveyed camera
+
+        url = row.config.get("tile_url", "")
+        cam = (await db.execute(select(Camera).where(Camera.surveyed_at.is_not(None)).limit(1))).scalar_one_or_none()
+        at = {"lat": cam.lat, "lon": cam.lon} if cam else {"lat": 23.3441, "lon": 85.3096}
+        try:
+            challan_map.check_source(url)
+            png, note = await challan_map.picture({**at, "accuracy_m": 0}, url, secret(row))
+            ok, msg = note.startswith("Map:"), (f"Map squares received. {note}" if note.startswith("Map:") else note)
+        except challan_map.MapSourceError as e:
+            ok, msg = False, str(e)
     elif key == "indicus":
         url = row.config.get("base_url", "").rstrip("/")
         if not url or not row.secret_encrypted:

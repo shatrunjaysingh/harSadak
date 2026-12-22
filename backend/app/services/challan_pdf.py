@@ -142,7 +142,7 @@ class _Doc:
 def render(*, number: str, case_number: str, offence: Offence, plate: str, record: dict[str, Any],
            record_source: str, camera: dict[str, Any], observed_at: datetime, officer: dict[str, str],
            decided_at: datetime, frame: bytes, boxes: list[dict[str, Any]], evidence_hashes: list[str],
-           demo: bool, where: dict[str, Any]) -> bytes:
+           demo: bool, where: dict[str, Any], map_png: bytes | None = None, map_note: str = "") -> bytes:
     from app.services import location
 
     coords = location.text(where)
@@ -186,8 +186,16 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
               and where.get("heading_deg") is not None else []),
             ("Camera / device", f"{camera['id']} ({camera['kind']})"),
             ("Device approval (Rule 167A)", camera.get("device_approval_ref") or "Not recorded - demo footage")])
+    if map_png:
+        d.gap(4)
+        d.image(map_png, [], 78 * mm)
+        arrow = {"camera_survey": "Arrow: the way the camera faces. ", "device_gps": "Arrow: the vehicle's heading. "}
+        d.line(f"Red dot: the location above; circle: its accuracy. "
+               f"{arrow[where['source']] if where.get('heading_deg') is not None else ''}{map_note}", 8)
+        d.line("The map is for orientation only. The coordinates above are the record.", 8)
     d.gap()
 
+    d._need(85 * mm + 30)  # keep the heading with its picture
     d.heading("Evidence")
     d.image(frame, boxes, 85 * mm)
     d.line("Faces are blurred. Boxes show what the system detected.", 8)

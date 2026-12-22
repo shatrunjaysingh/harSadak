@@ -403,6 +403,7 @@ Every evidence frame carries its own location, **frozen when it arrives**. Re-su
 - **No certain location, no challan.** Such a case shows "Location uncertain" and can only be rejected or sent back for more evidence.
 - **The challan states** the coordinates (WGS 84, 6 decimals), the accuracy, how it was located (survey or GPS, with the time), the road, and the camera's facing or the vehicle's speed and heading.
 - **The draft Section 63 BSA certificate** states the same location for the records.
+- **The map** on the challan and the case page is drawn by our server from the state's own map (Administration → Government connections → Map server: a tile address or an `.mbtiles` file on the server). Google, openstreetmap.org and other public services are refused, so no case location leaves the state. With no map server a plain 100 m grid is drawn, with the accuracy circle, the camera's facing or the vehicle's heading, a scale and north. The challan says the map is for orientation and the coordinates are the record.
 - **Still to do:**
-  - A map on the challan, drawn from the state's own OpenStreetMap tile server so no case location goes to an outside map service.
+  - Get the map: an `.mbtiles` file of Jharkhand made from OpenStreetMap data (credit "© OpenStreetMap contributors"), or tiles from the state's GIS / Bhuvan.
   - Recording how each device keeps its clock right (GPS or NTP time), for the certificate.

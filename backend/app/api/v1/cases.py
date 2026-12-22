@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
@@ -15,7 +15,7 @@ from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
 from app.models import AuditEntry, Case, CitizenReport
-from app.services import cases, location
+from app.services import cases, challan_map, location
 
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(require(Permission.CASE_READ))])
 
@@ -150,6 +150,17 @@ async def decide(case_id: uuid.UUID, body: DecisionIn, db: DbSession, officer: C
     c = await cases.decide(db, c, officer, **body.model_dump())
     return {"status": c.status,
             "challan": None if c.challan is None else {"id": str(c.challan.id), "number": c.challan.number}}
+
+
+@router.get("/{case_id}/map.png")
+async def case_map(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> Response:
+    """The place on the state's own map, as the challan will show it. Not cached by the browser."""
+    c = await case_or_404(db, officer, case_id)
+    where = location.of_case(c)
+    if where["status"] != "ok":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No certain location for this case.")
+    png, note = await challan_map.for_case(db, where)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Map-Note": note[:200].encode("ascii", "replace").decode()})
 
 
 @router.get("/{case_id}/notice")
