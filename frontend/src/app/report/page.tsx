@@ -1,10 +1,12 @@
 "use client";
 
-import { Camera, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import { Camera, CheckCircle2, ImagePlus, Lock, LocateFixed, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Installable } from "@/components/Installable";
 import { Wordmark } from "@/components/Logo";
 import { publicApi, type Area } from "@/lib/api";
+import { findArea } from "@/lib/locate";
 
 function nowLocal() {
   const d = new Date();
@@ -26,6 +28,44 @@ export default function ReportPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ reference: string; key: string } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [located, setLocated] = useState<{ ok: boolean; text: string } | null>(null);
+
+  /** The phone's location picks the zone here, in the browser. It is not sent anywhere. */
+  function locate() {
+    if (!("geolocation" in navigator)) {
+      setLocated({ ok: false, text: "This phone cannot share its location. Choose the area below." });
+      return;
+    }
+    setLocating(true);
+    setLocated(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const hit = findArea(pos.coords.latitude, pos.coords.longitude, areas);
+        if (!hit) {
+          setLocated({ ok: false, text: "You seem to be outside the areas covered so far. Choose the area below if you are sure." });
+          return;
+        }
+        setArea(hit.area.path);
+        setLocated({ ok: true, text: hit.approximate ? `${hit.area.name}. Check it: area edges are approximate for now.` : hit.area.name });
+      },
+      (err) => {
+        setLocating(false);
+        setLocated({ ok: false, text: err.code === err.PERMISSION_DENIED
+          ? "Location is not allowed for this site. Choose the area below, or allow it in your browser settings."
+          : "Could not find your location. Choose the area below." });
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
+
+  function addFiles(list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    const video = picked.find((f) => f.type.startsWith("video/"));
+    if (video) setFiles([video]);
+    else setFiles((prev) => [...prev.filter((f) => f.type.startsWith("image/")), ...picked].slice(0, 3));
+  }
 
   useEffect(() => {
     publicApi.areas().then(setAreas, () => {});
@@ -93,24 +133,41 @@ export default function ReportPage() {
 
         <div>
           <label className="label" htmlFor="files">Photos or a video</label>
-          <label htmlFor="files" className="card flex cursor-pointer flex-col items-center gap-2 p-6 text-center" style={{ borderStyle: "dashed" }}>
-            <Camera size={26} style={{ color: "var(--accent)" }} />
-            <span className="font-medium">{files.length ? `${files.length} file${files.length > 1 ? "s" : ""} chosen` : "Take or choose up to 3 photos, or 1 video"}</span>
-            <span className="text-xs2 text-muted">Faces are blurred automatically. Location data in the file is removed.</span>
-          </label>
-          <input
-            id="files"
-            type="file"
-            accept="image/jpeg,image/png,video/mp4,video/quicktime"
-            multiple
-            capture="environment"
-            className="sr-only"
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 3))}
-          />
+          <div className="grid grid-cols-2 gap-2">
+            <label htmlFor="camera" className="card flex cursor-pointer flex-col items-center gap-1.5 p-4 text-center" style={{ borderStyle: "dashed" }}>
+              <Camera size={24} style={{ color: "var(--accent)" }} />
+              <span className="font-medium">Take a photo</span>
+            </label>
+            <label htmlFor="files" className="card flex cursor-pointer flex-col items-center gap-1.5 p-4 text-center" style={{ borderStyle: "dashed" }}>
+              <ImagePlus size={24} style={{ color: "var(--accent)" }} />
+              <span className="font-medium">Choose from gallery</span>
+            </label>
+          </div>
+          <p className="mt-2 text-sm2">
+            {files.length
+              ? `${files.length} ${files[0].type.startsWith("video/") ? "video" : files.length > 1 ? "photos" : "photo"} added`
+              : "Up to 3 photos, or 1 video."}
+            {files.length > 0 && (
+              <button type="button" className="ml-2 text-muted underline" onClick={() => setFiles([])}>Remove</button>
+            )}
+          </p>
+          <p className="text-xs2 text-muted">Faces are blurred automatically. Location data in the file is removed.</p>
+          <input id="camera" type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only"
+            onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+          <input id="files" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime" multiple className="sr-only"
+            onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
         </div>
 
         <div>
           <label className="label" htmlFor="area">Where (district or zone)</label>
+          <button type="button" className="btn-secondary mb-2 w-full" onClick={locate} disabled={locating || !areas.length}>
+            <LocateFixed size={15} /> {locating ? "Finding where you are…" : "Use my location"}
+          </button>
+          {located && (
+            <p className={`mb-2 text-sm2 ${located.ok ? "" : "text-muted"}`} style={located.ok ? { color: "var(--jade)" } : undefined} role="status">
+              {located.text}
+            </p>
+          )}
           <select id="area" className="input" value={area} onChange={(e) => setArea(e.target.value)} required>
             <option value="">Choose…</option>
             {areas.map((a) => (
@@ -154,7 +211,10 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="mx-auto max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <Link href="/"><Wordmark size={30} /></Link>
-          <Link href="/report/status" className="text-sm2" style={{ color: "var(--accent)" }}>Check a report</Link>
+          <div className="flex items-center gap-4">
+            <Installable />
+            <Link href="/report/status" className="text-sm2" style={{ color: "var(--accent)" }}>Check a report</Link>
+          </div>
         </div>
         {children}
         <p className="mt-10 flex items-center gap-1.5 text-xs2 text-muted">

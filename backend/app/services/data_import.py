@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import io
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -114,3 +115,57 @@ async def crash_stats_from_csv(db: AsyncSession, actor: Officer, data: bytes) ->
                        detail={"added": added, "updated": updated, "skipped": skipped, "officer": actor.full_name})
     await db.commit()
     return {"added": added, "updated": updated, "skipped": skipped}
+
+
+def _ring(coords: Any) -> list[list[float]] | None:
+    """A GeoJSON outer ring ([lon, lat] pairs) as [lat, lon] pairs, checked."""
+    if not isinstance(coords, list) or len(coords) < 4:
+        return None
+    out = []
+    for p in coords[:5000]:
+        if not (isinstance(p, list) and len(p) >= 2 and all(isinstance(v, (int, float)) for v in p[:2])):
+            return None
+        lon, lat = float(p[0]), float(p[1])
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return None
+        out.append([round(lat, 6), round(lon, 6)])
+    return out
+
+
+async def boundaries_from_geojson(db: AsyncSession, officer: Officer, data: bytes) -> dict[str, int]:
+    """Real area outlines: a GeoJSON FeatureCollection whose features carry the area's
+    path in properties.area (e.g. "JH/RNC/Z1"), as Polygon or MultiPolygon. Replaces
+    the rough circles used until then."""
+    import json
+
+    try:
+        doc = json.loads(data)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ImportError_("That is not a GeoJSON file.")
+    if not isinstance(doc, dict) or doc.get("type") != "FeatureCollection":
+        raise ImportError_("Expected a GeoJSON FeatureCollection.")
+    added: dict[str, list] = {}
+    skipped = 0
+    for f in doc.get("features") or []:
+        props = (f or {}).get("properties") or {}
+        path = str(props.get("area") or props.get("path") or "").strip().upper()
+        geom = (f or {}).get("geometry") or {}
+        polys = ([geom.get("coordinates")] if geom.get("type") == "Polygon"
+                 else geom.get("coordinates") if geom.get("type") == "MultiPolygon" else None)
+        j = await db.get(Jurisdiction, path) if path else None
+        if not polys or j is None or not scope.covers(officer.jurisdiction_path, path):
+            skipped += 1
+            continue
+        rings = [_ring(p[0]) for p in polys if isinstance(p, list) and p]
+        if not rings or any(r is None for r in rings):
+            skipped += 1
+            continue
+        added.setdefault(path, []).extend(rings)
+    for path, rings in added.items():
+        (await db.get(Jurisdiction, path)).geo = {"polygons": rings}
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="data.imported",
+                       record_type="feature", record_id="boundaries",
+                       detail={"kind": "boundaries", "added": len(added), "skipped": skipped,
+                               "officer": officer.full_name})
+    await db.commit()
+    return {"added": len(added), "updated": 0, "skipped": skipped}

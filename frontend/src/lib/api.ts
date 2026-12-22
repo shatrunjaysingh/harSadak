@@ -100,7 +100,12 @@ export type Detection = {
   extra: Record<string, unknown>;
 };
 
-export type Area = { path: string; name: string; level: "state" | "district" | "zone" };
+export type Area = {
+  path: string;
+  name: string;
+  level: "state" | "district" | "zone";
+  geo?: { polygons?: number[][][]; points?: number[][]; radius_km?: number; approximate?: boolean } | null;
+};
 
 export type Results = {
   cases: number;
@@ -291,7 +296,7 @@ export type IntegrationRow = {
   last_test_ok: boolean | null;
   last_test_message: string | null;
 };
-export type AreaRow = { path: string; name: string; level: string; programme: string; programme_start: string | null };
+export type AreaRow = { path: string; name: string; level: string; programme: string; programme_start: string | null; outline: null | "approximate" | "official" };
 export type AuditRow = { seq: number; at: string; action: string; actor_type: string; record_type: string; detail: Record<string, unknown> };
 export type AppealRow = {
   id: string;
@@ -347,6 +352,7 @@ export const adminApi = {
       body: JSON.stringify({ warning_period_end }),
     }),
   areas: () => call<AreaRow[]>("/settings/areas"),
+  importBoundaries: (f: File) => upload<{ added: number; updated: number; skipped: number }>("/settings/areas/boundaries", f),
   setArea: (path: string, programme: string, programme_start: string | null) =>
     call<AreaRow>(`/settings/areas/${path}`, { method: "PUT", body: JSON.stringify({ programme, programme_start }) }),
   outbox: () => call<{ counts: { kind: string; status: string; count: number }[]; notes: Record<string, string> }>("/settings/outbox"),

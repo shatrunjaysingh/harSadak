@@ -288,6 +288,15 @@ export function RulesTab() {
 export function AreasTab() {
   const fn = useCallback(() => adminApi.areas(), []);
   const { data, error, load } = useLoad(fn);
+  const [msg, setMsg] = useState<string | null>(null);
+  async function loadOutlines(f: File | undefined) {
+    if (!f) return;
+    try {
+      const r = await adminApi.importBoundaries(f);
+      setMsg(`Outlines loaded for ${r.added} area${r.added === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} skipped (unknown area or outside yours)` : ""}.`);
+      load();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Upload failed."); }
+  }
   return (
     <div>
       <p className="subtle">
@@ -298,11 +307,23 @@ export function AreasTab() {
       <div className="card mt-4 overflow-hidden p-0">
         <table className="w-full text-sm2">
           <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
-            {["Area", "Level", "Programme", "Starts"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+            {["Area", "Level", "Programme", "Starts", "Outline"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
           </tr></thead>
           <tbody>{data?.map((a) => <AreaLine key={a.path} a={a} onSaved={load} />)}</tbody>
         </table>
       </div>
+      <label className="card mt-4 flex cursor-pointer items-start gap-2 p-3" style={{ borderStyle: "dashed" }}>
+        <FileUp size={16} className="mt-0.5" />
+        <span>
+          <span className="font-medium">Load area outlines (GeoJSON)</span>
+          <span className="block text-xs2 text-muted">
+            Police-station or zone boundaries as a FeatureCollection, each feature with properties.area set to the area code
+            (for example JH/RNC/Z1). The citizen app uses them to pick the zone from the phone&apos;s location, on the phone itself.
+          </span>
+        </span>
+        <input type="file" accept=".geojson,.json,application/geo+json,application/json" className="sr-only" onChange={(e) => loadOutlines(e.target.files?.[0])} />
+      </label>
+      {msg && <p className="mt-2 text-sm2">{msg}</p>}
     </div>
   );
 }
@@ -328,6 +349,10 @@ function AreaLine({ a, onSaved }: { a: AreaRow; onSaved: () => void }) {
       <td className="px-4 py-2.5">
         <input type="date" className="input w-44 py-1" value={start} disabled={p === "none"} onChange={(e) => { setStart(e.target.value); save(p, e.target.value); }} />
         {err && <div className="text-xs2 text-danger">{err}</div>}
+      </td>
+      <td className="px-4 py-2.5">
+        {a.outline === "official" ? <span className="badge-success">Official</span>
+          : a.outline === "approximate" ? <span className="badge-warning">Approximate</span> : <span className="badge">None</span>}
       </td>
     </tr>
   );

@@ -52,9 +52,10 @@ def reset_for_tests() -> None:
 
 @public.get("/areas")
 async def areas(db: DbSession) -> list[dict[str, Any]]:
-    """Districts and zones a report can be filed against. Names only."""
+    """Districts and zones a report can be filed against, with where they are, so the
+    phone can pick one from its own location without sending that location here."""
     q = select(Jurisdiction).where(Jurisdiction.level != "state").order_by(Jurisdiction.path)
-    return [{"path": j.path, "name": j.name, "level": j.level} for j in (await db.execute(q)).scalars()]
+    return [{"path": j.path, "name": j.name, "level": j.level, "geo": j.geo} for j in (await db.execute(q)).scalars()]
 
 
 @public.get("/violations")

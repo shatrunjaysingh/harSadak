@@ -123,8 +123,20 @@ async def set_policies(body: PoliciesIn, db: DbSession, officer: CurrentOfficer)
 async def list_areas(db: DbSession, officer: CurrentOfficer) -> list[dict[str, Any]]:
     q = select(Jurisdiction).where(scope.visible(Jurisdiction.path, officer.jurisdiction_path)).order_by(Jurisdiction.path)
     return [{"path": j.path, "name": j.name, "level": j.level, "programme": j.programme,
-             "programme_start": j.programme_start.isoformat() if j.programme_start else None}
+             "programme_start": j.programme_start.isoformat() if j.programme_start else None,
+             "outline": None if not j.geo else "approximate" if j.geo.get("approximate") else "official"}
             for j in (await db.execute(q)).scalars()]
+
+
+@router.post("/areas/boundaries", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def import_boundaries(file: Annotated[UploadFile, File()], db: DbSession, officer: CurrentOfficer) -> dict[str, int]:
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The file is larger than 10 MB.")
+    try:
+        return await data_import.boundaries_from_geojson(db, officer, data)
+    except data_import.ImportError_ as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
 
 
 class AreaIn(BaseModel):

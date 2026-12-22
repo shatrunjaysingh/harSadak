@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -26,7 +26,11 @@ export const metadata: Metadata = {
   title: process.env.NEXT_PUBLIC_PRODUCT_NAME || "HarSadak",
   description: "Road safety enforcement: every case decided by an officer.",
   robots: { index: false, follow: false },
+  icons: { icon: "/icon.svg", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: process.env.NEXT_PUBLIC_PRODUCT_NAME || "HarSadak", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#10182b", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

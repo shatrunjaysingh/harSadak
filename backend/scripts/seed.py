@@ -34,6 +34,20 @@ AREAS = [
     ("JH/DHN/Z1", "Dhanbad Zone 1", "zone"),
 ]
 
+# Rough circles around each area's main places, so "use my location" works in the
+# demo. Approximate: the state loads real police-station outlines (GeoJSON) under
+# Administration -> Pilot and control areas.
+GEO = {
+    "JH/RNC": {"points": [[23.3441, 85.3096]], "radius_km": 30},
+    "JH/RNC/Z1": {"points": [[23.3640, 85.3260], [23.3560, 85.3340]], "radius_km": 3},   # Main Road, Lalpur
+    "JH/RNC/Z2": {"points": [[23.4040, 85.3210], [23.4300, 85.3150]], "radius_km": 3},   # Kanke Road
+    "JH/ESB": {"points": [[22.8046, 86.2029]], "radius_km": 25},
+    "JH/ESB/Z1": {"points": [[22.7970, 86.1830], [22.8060, 86.2030]], "radius_km": 2.5},  # Bistupur, Sakchi
+    "JH/ESB/Z2": {"points": [[22.8340, 86.2150], [22.7760, 86.1780]], "radius_km": 2.5},  # Mango, Jugsalai
+    "JH/DHN": {"points": [[23.7957, 86.4304]], "radius_km": 25},
+    "JH/DHN/Z1": {"points": [[23.7957, 86.4304]], "radius_km": 4},
+}
+
 # Lanes are drawn on a 1920x1080 frame: traffic in the left half should move down the
 # image (towards the camera), in the right half up (away). Adjust per real camera.
 TWO_WAY = [
@@ -85,8 +99,12 @@ async def main() -> None:
     created: list[tuple[str, str]] = []
     async with SessionLocal() as db:
         for path, name, level in AREAS:
-            if await db.get(Jurisdiction, path) is None:
-                db.add(Jurisdiction(path=path, name=name, level=level))
+            j = await db.get(Jurisdiction, path)
+            if j is None:
+                j = Jurisdiction(path=path, name=name, level=level)
+                db.add(j)
+            if j.geo is None and path in GEO:
+                j.geo = {**GEO[path], "approximate": True}
         for cid, name, place, path in CAMERAS:
             if await db.get(Camera, cid) is None:
                 db.add(Camera(id=cid, name=name, place=place, jurisdiction_path=path, kind="demo", lanes=TWO_WAY))
