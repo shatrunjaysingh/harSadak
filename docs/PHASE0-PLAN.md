@@ -98,16 +98,39 @@ Each model file is stored with its version and checksum, and every detection rec
 
 ### Footage and labelling
 
-We need our own labelled Jharkhand footage. Plan for about **8–10 hours of video** from 3–4 locations in Ranchi (day, dusk, night, rain if possible), giving roughly:
+Labelled footage is needed **once, to train the models**. After launch, footage comes from the state’s cameras, police-vehicle cameras and the citizen app, and every officer decision becomes a new label. Indicus does not analyse video; HarSadak Vision does.
+
+Plan for about **8–10 hours of video** from 3–4 locations in Ranchi (day, dusk, night, rain if possible), giving roughly:
 - **15,000–20,000 rider head crops** for the helmet classifier;
 - **5,000+ plate crops** for plate detection and reading.
 
-How we collect it matters, because faces and plates are personal data under the DPDP Act:
-- **Best:** footage from the state’s existing cameras, under a letter from Jharkhand Police or the Transport Department for this demo. It also proves the system on the state’s own cameras.
-- **Until then:** our own camera at a few public spots, faces blurred when the video is taken in, raw video kept only on an encrypted disk, deleted after training, and a short written note of the purpose.
-- **Staged clips** with consenting volunteers (our own riders, with and without helmets, wrong-side runs) for the live demo, so no member of the public appears in the pitch.
+#### Where the training footage comes from
 
-**Label in AnnotateMe** (our own annotation platform) with three label sets: plate box and plate text, head box with helmet / no-helmet, motorcycle box. Target two labellers per image on a 10% sample to measure agreement.
+| # | Source | Strengths | Difficulties | Speed |
+|---|---|---|---|---|
+| 1 | **Our own field team in Ranchi** (see [FIELD-CAPTURE-GUIDE.md](FIELD-CAPTURE-GUIDE.md)) | We control angles, times and places; footage from a moving car matches the police-vehicle use | DPDP, police may stop filming at junctions, team safety, limited variety | Fast |
+| 2 | **The state’s existing cameras** (Ranchi, Dhanbad, Bokaro) under a data-sharing letter | Most realistic; proves HarSadak on the state’s own cameras | Needs official permission | Slow |
+| 3 | **Staged clips with paid, consenting volunteers** | No privacy issue; rare violations on demand; safe for the pitch | Not natural traffic; never the only source | Fast |
+| 4 | **Synthetic data**: generated Indian plates (fonts, dirt, blur, angle, two-line plates); rendered scenes | Cheap, unlimited, no privacy issue; strong for the plate reader | Limited help for helmets | Fast |
+| 5 | **Open datasets with a commercial-use licence** | Free head start | Many Indian sets are research-only; check every licence | Fast |
+| 6 | **Jharkhand institute partner**: IIT (ISM) Dhanbad or BIT Mesra | Local credibility; collection under research ethics | Commercial-use rights in writing; slower | Medium |
+| 7 | **Fleet dashcams** (buses, delivery, trucking) | Real roads statewide, moving-vehicle view | A contract per fleet; clean out private data | Medium |
+| 8 | **Data-collection vendor** | They handle collection, consent and labelling | Cost; uneven quality | Medium |
+| 9 | **Live cases after launch**: officer decisions, citizen reports (consent in app terms) | Best data over time, free | Only after launch | Later |
+
+**Plan:** week 1, sources 4 and 5 to get first models running; weeks 1–2, the field team (1) and staged clips (3); in parallel, ask Jharkhand for camera footage (2) and approach IIT (ISM) or BIT Mesra (6); after launch, source 9 takes over.
+
+#### Privacy rules for all footage we collect
+
+Faces and plates are personal data under the DPDP Act. Until a lawyer confirms our position:
+- **No audio.** It does not help detect violations and records conversations.
+- Faces blurred when footage is taken in; raw video only on an encrypted disk, deleted once training is done (target: 90 days).
+- A written note of the purpose, kept with the data.
+- Staged clips only in the pitch, so no member of the public appears in it.
+
+#### Labelling
+
+**Label in AnnotateMe**, our own annotation platform. The model draws boxes first; people only correct them. Three label sets: plate box and plate text, head box with helmet / no helmet, motorcycle box. Two labellers on a 10% sample to measure agreement. Rough effort: **1–2 weeks for one or two labellers**, to be re-estimated after the first day.
 
 ### Quality gates (internal, not promises to the state)
 

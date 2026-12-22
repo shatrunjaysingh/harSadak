@@ -7,7 +7,7 @@ helmetless riding, triple riding and wrong-side driving in video, builds an evid
 case, and lets an authorised officer approve or reject every challan. A citizen app
 lets people report violations; those reports lead to **warnings only, never challans**.
 
-First state: Jharkhand. Status: planning; nothing built yet. See [docs/PHASE0-PLAN.md](docs/PHASE0-PLAN.md).
+First state: Jharkhand. Status: planning; nothing built yet. See [docs/PHASE0-PLAN.md](docs/PHASE0-PLAN.md) and, for the team filming training footage, [docs/FIELD-CAPTURE-GUIDE.md](docs/FIELD-CAPTURE-GUIDE.md).
 
 ## Parts
 
