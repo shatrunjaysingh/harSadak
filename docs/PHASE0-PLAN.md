@@ -1,6 +1,6 @@
-# Sajag — Phase 0 build plan (Jharkhand demo)
+# HarSadak — Phase 0 build plan (Jharkhand demo)
 
-> **Sajag (सजग, “alert”)** — “हर सड़क पर सजग”, alert on every road.
+> **HarSadak (हर सड़क, “every road”)**: road rules followed on every road, not only near cameras. The name is provisional; trademark and domain checks are still to do.
 > Plan written December 2026. Background research: `docs/TRAFFIC-ENFORCEMENT.md` in the IndicusAI repo.
 > Status: plan only, nothing built. Not legal advice; the legal points below must be confirmed with Jharkhand’s legal department.
 
@@ -9,35 +9,35 @@
 | Decision | Choice |
 |---|---|
 | Product shape | **A separate application** with its own UI and brand. It calls Indicus over its API in the background. |
-| Who logs in where | Officers and state staff use **only Sajag**. Nobody from the state logs into Indicus or sees its UI. |
-| Officer approval | Lives **in Sajag**, recorded under the officer’s name. Indicus run approvals time out after 300 s (`APPROVAL_TIMEOUT_SECONDS` in `backend/app/services/runner.py`) and record the API key’s user, so they cannot be the legal approval. |
+| Who logs in where | Officers and state staff use **only HarSadak**. Nobody from the state logs into Indicus or sees its UI. |
+| Officer approval | Lives **in HarSadak**, recorded under the officer’s name. Indicus run approvals time out after 300 s (`APPROVAL_TIMEOUT_SECONDS` in `backend/app/services/runner.py`) and record the API key’s user, so they cannot be the legal approval. |
 | Vision | **Built by us**, as a separate service on its own GPU machine, with licences that allow selling it. |
 | First state | **Jharkhand**; pilot city Ranchi or Dhanbad. |
-| Code | **A new repository, `sajag`**, not inside the Indicus repo. |
-| Citizen phone app | Citizens record a photo or video of a violation; Sajag sends the owner a **warning, never a challan**. |
+| Code | **A new repository, `harsadak`**, not inside the Indicus repo. |
+| Citizen phone app | Citizens record a photo or video of a violation; HarSadak sends the owner a **warning, never a challan**. |
 
 ## What Phase 0 must prove
 
 Phase 0 is a demo for Jharkhand’s Transport Commissioner and the traffic police, not a product yet. In about **4 weeks**, show this end to end on real footage from a Jharkhand road:
 
-1. Video in → Sajag finds two-wheelers with **no helmet (rider or pillion)**, **triple riding** and **wrong-side driving**, and reads the plate.
+1. Video in → HarSadak finds two-wheelers with **no helmet (rider or pillion)**, **triple riding** and **wrong-side driving**, and reads the plate.
 2. Each finding becomes a **case** with evidence frames, the plate checked against a mock VAHAN record (make, model, colour).
-3. An **officer** opens the case in Sajag, approves or rejects it with a reason.
-4. Sajag produces a **challan PDF** with the evidence, a draft **BSA Section 63 certificate**, and a **notice in Hindi, Santali (Ol Chiki) and English**.
+3. An **officer** opens the case in HarSadak, approves or rejects it with a reason.
+4. HarSadak produces a **challan PDF** with the evidence, a draft **BSA Section 63 certificate**, and a **notice in Hindi, Santali (Ol Chiki) and English**.
 5. A screen shows the figures a state is now judged on: detections, share approved, share rejected and why.
 
 Faces are blurred in everything an officer or citizen sees. No real challan is issued in Phase 0, and nothing goes to NIC.
 
 **Earlier I said 3 weeks. Building our own vision model makes it 4**, because we have to collect and label footage and train two models.
 
-## How Sajag is put together
+## How HarSadak is put together
 
 ```
  Video files / camera clips
           │
           ▼
  ┌────────────────────┐   detections + frames   ┌───────────────────────────┐
- │  Sajag Vision      │ ──────────────────────▶ │  Sajag App (backend)      │
+ │  HarSadak Vision      │ ──────────────────────▶ │  HarSadak App (backend)      │
  │  (GPU service)     │                         │  cases · evidence · audit │
  │  detect · track ·  │                         │  mock VAHAN · challan PDF │
  │  helmet · plate ·  │                         └──────┬──────────────┬─────┘
@@ -45,20 +45,20 @@ Faces are blurred in everything an officer or citizen sees. No real challan is i
  └────────────────────┘                     officer UI │              │ Indicus API
                                                        ▼              ▼ (service key)
                                              ┌──────────────┐  ┌──────────────────────┐
-                                             │  Sajag web   │  │  Indicus agents      │
+                                             │  HarSadak web   │  │  Indicus agents      │
                                              │  (officers)  │  │  notice writer ·     │
                                              └──────────────┘  │  certificate drafter │
                                                                └──────────────────────┘
 ```
 
-Four deployable parts, all in a **new repository, `sajag`** (separate from Indicus, so a state can be given Sajag without the Indicus code):
+Four deployable parts, all in a **new repository, `harsadak`** (separate from Indicus, so a state can be given HarSadak without the Indicus code):
 
 | Part | Stack | Why |
 |---|---|---|
-| `sajag/vision` | Python, ONNX Runtime (GPU), OpenCV | Runs on the GPU machine; same model files later run on vehicle units |
-| `sajag/app` | Python, FastAPI, SQLAlchemy, Postgres | Same stack as Indicus, so the team already knows it |
-| `sajag/web` | Next.js, React, Tailwind | Same as the Indicus frontend; its own brand and layout |
-| `sajag/mobile` | React Native (Expo), TypeScript, Android first | Citizen reporting app; needs reliable camera, GPS and large uploads, which a web wrapper does poorly |
+| `harsadak/vision` | Python, ONNX Runtime (GPU), OpenCV | Runs on the GPU machine; same model files later run on vehicle units |
+| `harsadak/app` | Python, FastAPI, SQLAlchemy, Postgres | Same stack as Indicus, so the team already knows it |
+| `harsadak/web` | Next.js, React, Tailwind | Same as the Indicus frontend; its own brand and layout |
+| `harsadak/mobile` | React Native (Expo), TypeScript, Android first | Citizen reporting app; needs reliable camera, GPS and large uploads, which a web wrapper does poorly |
 
 Evidence files (frames, clips, PDFs) go behind a small storage interface: local disk in Phase 0, an S3-compatible store in the state data centre later.
 
@@ -89,7 +89,7 @@ Everything we ship must allow commercial use and sale to a government.
 | Find faces to blur | **YuNet** (OpenCV Model Zoo) | MIT |
 
 **Do not use in the product:**
-- **Ultralytics YOLOv5/v8/v11**: AGPL-3.0, needs a paid licence to sell. AnnotateMe uses YOLOv8 for pre-labelling; that is fine inside our labelling tool, but no Ultralytics weights go into Sajag.
+- **Ultralytics YOLOv5/v8/v11**: AGPL-3.0, needs a paid licence to sell. AnnotateMe uses YOLOv8 for pre-labelling; that is fine inside our labelling tool, but no Ultralytics weights go into HarSadak.
 - **YOLOv7**: GPL-3.0.
 - **InsightFace models** (SCRFD and others): non-commercial only.
 - **Public datasets with research-only terms** (likely including IIIT Hyderabad’s IDD and many Kaggle helmet sets): fine for reading and comparison, not for training what we sell. Check each licence before use.
@@ -127,7 +127,7 @@ Low-confidence cases are never dropped silently: they go to the officer marked �
 - **Phase 0:** one workstation or cloud machine with an NVIDIA GPU (e.g. an L4 or RTX 4090), processing recorded video, not live feeds.
 - **Later (Phase 3, vehicle cameras):** NVIDIA Jetson Orin units on police vehicles, running the same ONNX models through TensorRT.
 
-## The Sajag app
+## The HarSadak app
 
 ### Case life cycle
 
@@ -158,7 +158,7 @@ Phase 0 stops at `notified` (a generated notice, not sent).
 - **Only an officer can approve a case.** No API, schedule or batch path can approve. There is no “approve all”.
 - **The audit write is part of the same transaction** as the action. If the audit entry cannot be written, the action fails.
 - **Evidence is never deleted while a case or appeal is open.** Footage with no violation is deleted after a set period (7 days proposed).
-- Officers log in to Sajag with their own accounts and roles (reviewing officer, supervisor, administrator). In the pilot this can link to the state’s login system.
+- Officers log in to HarSadak with their own accounts and roles (reviewing officer, supervisor, administrator). In the pilot this can link to the state’s login system.
 
 ### Officer review screen
 
@@ -166,7 +166,7 @@ One case at a time: best frame and short clip, plate crop with the plate as read
 
 ## Citizen reporting app (warnings only)
 
-Citizens see violations everywhere cameras don’t. The app lets them report one; Sajag checks it and sends the vehicle owner a **warning**, not a fine.
+Citizens see violations everywhere cameras don’t. The app lets them report one; HarSadak checks it and sends the vehicle owner a **warning**, not a fine.
 
 ### Why warnings, not challans
 
@@ -177,7 +177,7 @@ Citizens see violations everywhere cameras don’t. The app lets them report one
 ### How a report flows
 
 ```
-capture in app → upload → Sajag Vision checks it → plate checked against VAHAN → reviewer check → warning by SMS / WhatsApp
+capture in app → upload → HarSadak Vision checks it → plate checked against VAHAN → reviewer check → warning by SMS / WhatsApp
                                                                                       └→ repeat vehicle or hotspot → flagged for patrol
 ```
 
@@ -188,7 +188,7 @@ capture in app → upload → Sajag Vision checks it → plate checked against V
 | **Capture only inside the app**, never from the gallery | Time, GPS and a SHA-256 hash are taken at the moment of capture, so footage cannot be edited or reused. Indicus Forensic AI checks can be run on doubtful uploads. |
 | **No recording while driving** | The app warns and blocks capture above walking speed unless the reporter confirms they are a passenger. A safety app must not cause crashes. |
 | **The reporter stays anonymous** to the vehicle owner | The warning never names or shows the reporter. |
-| **Faces blurred**, plates kept | Same as every other Sajag image. |
+| **Faces blurred**, plates kept | Same as every other HarSadak image. |
 | **A person checks before any warning goes out** in Phase 0–1 | Low volume at first; later, AI-checked reports with random sampling. |
 | **No cash rewards** | Delhi’s Traffic Prahari pays up to ₹50,000 a month; paying per report invites people to film for money. We use thanks and badges instead. |
 | **Abuse limits** | Phone-number login with OTP, a daily report limit, and reporters whose reports are often rejected lose priority. |
@@ -204,11 +204,11 @@ The app adds about **2 weeks** to Phase 0 (weeks 5–6, after the camera pipelin
 
 ## What Indicus does in Phase 0
 
-Sajag calls Indicus with a service key, using the existing API:
+HarSadak calls Indicus with a service key, using the existing API:
 - `POST /api/v1/agents/{agent_id}/runs` to start a run, with the case details as input;
 - `GET /api/v1/runs/{run_id}/events` to stream the result.
 
-Two agents, set up by our team in a Sajag workspace:
+Two agents, set up by our team in a HarSadak workspace:
 
 | Agent | Input | Output | Human check |
 |---|---|---|---|
@@ -223,14 +223,14 @@ Neither agent has tools that act on anything, so the auto-approve behaviour for 
 |---|---|
 | Runs started through the API must not auto-approve tool calls | Phase 1 |
 | Webhook to tell an outside app when a run finishes | Phase 1 (Phase 0 uses the events stream) |
-| Small Python client for outside apps (Sajag, election apps) | Phase 0, nice to have |
+| Small Python client for outside apps (HarSadak, election apps) | Phase 0, nice to have |
 | An install that runs entirely in an Indian state data centre | Pilot |
 
 ## Schedule (camera pipeline in 4 weeks, citizen app in 2 more)
 
 | Week | Vision | App and web |
 |---|---|---|
-| **1** | Pipeline on general detector + tracker: triple riding and wrong-side working on sample video. Start footage collection. | New `sajag` repo. Case model, evidence store with hashes, audit chain, mock VAHAN with sample records. Officer login. |
+| **1** | Pipeline on general detector + tracker: triple riding and wrong-side working on sample video. Start footage collection. | New `harsadak` repo. Case model, evidence store with hashes, audit chain, mock VAHAN with sample records. Officer login. |
 | **2** | Label in AnnotateMe: heads and plates. Face blur in place. | Officer review screen. Detections → cases. Reject reasons. |
 | **3** | Train helmet classifier and plate reader. Measure against the gates. | Challan PDF and draft certificate. Indicus notice writer and certificate drafter connected. Templates sent for translation. |
 | **4** | Run the full demo set end to end; fix the worst errors. | Results screen (detections, approved, rejected and why). Demo script and a 5-minute recorded walkthrough. |
@@ -257,4 +257,4 @@ Neither agent has tools that act on anything, so the auto-approve behaviour for 
 
 - **Phase 1:** take in detections from one existing camera vendor in Jharkhand; real officer review; export to NIC e-Challan (by file, then by API once the state grants access); citizen helpline on WhatsApp and voice through Indicus.
 - **Phase 2:** random patrol planner using IRAD crash data.
-- **Phase 3:** Sajag Vision on 20–50 police vehicles.
+- **Phase 3:** HarSadak Vision on 20–50 police vehicles.
