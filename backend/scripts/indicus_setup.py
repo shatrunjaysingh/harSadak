@@ -24,7 +24,7 @@ SNIPPET = """(async () => {
   let r = await fetch("/api/v1/doc-engine/types/" + type.key, {method: "PUT", headers: h, body: JSON.stringify(type)});
   if (r.status === 404) r = await fetch("/api/v1/doc-engine/types", {method: "POST", headers: h, body: JSON.stringify(type)});
   if (!r.ok) return console.log("Could not add the document type:", r.status, await r.text());
-  r = await fetch("/api/v1/auth/api-keys", {method: "POST", headers: h,
+  r = await fetch("/api/v1/api-keys", {method: "POST", headers: h,
     body: JSON.stringify({name: "Traffic case system", role: "skill_author", workspace_id: ws})});
   if (!r.ok) return console.log("Could not make the key:", r.status, await r.text());
   const k = await r.json();
