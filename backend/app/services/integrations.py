@@ -79,8 +79,9 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
               ("off", "live"), "off",
               (Field("base_url", "Indicus address", "e.g. https://indicus-ai.com"), Field("workspace_id", "Workspace ID"),
                Field("notice_agent_id", "Notice agent ID"),
-               Field("vision_agent_id", "Image check agent ID", "An agent on a vision model hosted in India")),
-              "API key", "An Indicus workspace and API key, and an agent whose model can look at images. "
+               Field("image_doc_type", "Image check document type", "traffic_frame (set up by Test)")),
+              "API key", "An Indicus workspace and API key. For the AI second look, Indicus's document engine "
+                         "set to a model that reads images, with keeping files switched off. "
                          "Officers never sign in to Indicus."),
 ]}
 
@@ -164,6 +165,14 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
                 async with httpx.AsyncClient(timeout=8) as http:
                     r = await http.get(f"{url}/api/health")
                 ok, msg = r.status_code == 200, f"Indicus answered {r.status_code}."
+                if ok and await feature_on(db, "ai_image_check"):
+                    from app.services import image_check  # no model is called: this only defines the type
+
+                    try:
+                        await image_check.set_up(row)
+                        msg += f" Image check type '{image_check.doc_type(row)}' is set up."
+                    except Exception as e:  # noqa: BLE001
+                        ok, msg = False, f"Indicus answered, but the image check type could not be set up ({type(e).__name__})."
             except httpx.HTTPError as e:
                 ok, msg = False, f"Could not reach Indicus ({type(e).__name__})."
     else:
