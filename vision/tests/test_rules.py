@@ -133,3 +133,74 @@ def test_gps_log_gives_each_frame_its_position(tmp_path):
                    "<hdop>1.2</hdop></trkpt></trkseg></trk></gpx>")
     g = GpsTrack.load(gpx).at(datetime.fromisoformat("2026-12-22T10:00:01+05:30"))
     assert g["lat"] == 22.8 and g["accuracy_m"] == 6.0
+
+
+def test_trial_scores_catches_misses_and_false_alarms(tmp_path):
+    import json
+
+    from pipeline import trial
+
+    (tmp_path / "clip.truth.csv").write_text(
+        "start,end,violation,note\n0:10,0:14,no_helmet,red scooter\n0:30,0:33,triple_riding,\n"
+        "1:00,1:02,no_helmet,missed one\n# watched,2:00\n")
+    res = tmp_path / "clip-violations.json"
+    res.write_text(json.dumps({"video": "clip.mp4", "frames": 25 * 180, "fps": 25, "processed_every": 2, "violations": [
+        {"violation": "no_helmet", "track": 1, "confidence": 0.9, "frame": 25 * 12},
+        {"violation": "no_helmet", "track": 2, "confidence": 0.8, "frame": 25 * 13},   # repeat of the same rider
+        {"violation": "triple_riding", "track": 3, "confidence": 0.6, "frame": 25 * 35},  # within 2 s tolerance
+        {"violation": "wrong_side", "track": 4, "confidence": 0.55, "frame": 25 * 50},  # nobody saw it
+        {"violation": "no_helmet", "track": 5, "confidence": 0.9, "frame": 25 * 150},  # after the watched part
+    ]}))
+    c = trial.score_clip(res, tmp_path, 2.0)
+    h, t, w = (trial.tally([c], k) for k in ("no_helmet", "triple_riding", "wrong_side"))
+    assert (h["seen"], h["caught"], h["missed"], h["false_alarms"], h["duplicates"]) == (2, 1, 1, 0, 1)
+    assert t["caught"] == 1 and w["false_alarms"] == 1 and w["false_per_hour"] == 30.0
+    assert trial.tally([c], "triple_riding", 0.7)["caught"] == 0
+    out = trial.report([c], [res], tmp_path / "r.html")
+    assert out["minutes"] == 2.0 and "Missed" in (tmp_path / "r.html").read_text()
+
+
+def _head(bare: bool, rng):
+    import cv2
+    import numpy as np
+
+    img = np.full((96, 96, 3), rng.integers(90, 160), np.uint8)
+    skin = tuple(int(v) for v in rng.integers([60, 110, 160], [100, 150, 210]))
+    cv2.ellipse(img, (48, 62), (24, 30), 0, 0, 360, skin, -1)            # face
+    if bare:
+        cv2.ellipse(img, (48, 44), (26, 18), 0, 180, 360, (20, 20, 25), -1)   # dark hair
+    else:
+        shell = tuple(int(v) for v in rng.integers(0, 255, 3))
+        cv2.ellipse(img, (48, 50), (34, 34), 0, 180, 360, shell, -1)          # helmet shell
+        cv2.rectangle(img, (20, 50), (76, 60), (40, 40, 40), -1)              # visor edge
+    return img + rng.integers(0, 12, img.shape, dtype=np.uint8)
+
+
+def test_helmet_training_on_a_laptop(tmp_path):
+    import cv2
+    import numpy as np
+
+    from pipeline import heads
+
+    rng = np.random.default_rng(1)
+    rows = ["file,label"]
+    for i in range(120):
+        bare = i % 2 == 0
+        cv2.imwrite(str(tmp_path / f"h{i}.png"), _head(bare, rng))
+        rows.append(f"h{i}.png,{'bare' if bare else 'helmet'}")
+    rows.append("h0.png,unsure")
+    (tmp_path / "labels.csv").write_text("\n".join(rows) + "\n")
+    heads.write_label_page(tmp_path)
+    assert "h0.png" in (tmp_path / "label.html").read_text()
+    model = tmp_path / "helmet.npz"
+    r = heads.train([tmp_path], 0.95, model, keep=False)
+    assert r["accuracy_at_0.5"] >= 0.9 and r["held_back_met_target"]
+    assert not list(tmp_path.glob("*.png"))  # pictures deleted after training
+
+    class Rider:
+        box = (0, 0, 96, 384)  # head = top quarter
+    m = heads.TrainedHelmet(model)
+    frame_bare = cv2.resize(_head(True, rng), (96, 96))
+    frame_helmet = cv2.resize(_head(False, rng), (96, 96))
+    big = lambda h: np.vstack([h, np.zeros((288, 96, 3), np.uint8)])  # noqa: E731
+    assert m.p_bare(big(frame_bare), Rider) > m.p_bare(big(frame_helmet), Rider)

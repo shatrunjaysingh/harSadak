@@ -2,3 +2,5 @@ models/*.onnx
 out/
 samples/
 .venv/
+labelling/
+models/*.npz

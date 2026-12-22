@@ -6,12 +6,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentOfficer, DbSession, require
 from app.core import audit, scope
-from app.core.offences import REJECT_REASONS
+from app.core.offences import OFFENCES, REJECT_REASONS
 from app.core.rbac import Permission
-from app.models import Case, OfficerDecision
+from app.models import Camera, Case, OfficerDecision
 
 router = APIRouter(tags=["results"])
 
@@ -84,3 +85,69 @@ async def impact(db: DbSession, officer: CurrentOfficer, months: int = 6) -> dic
     return {"areas": rows, "pilot_change_pct": p, "control_change_pct": c,
             "difference_pct_points": None if p is None or c is None else round(p - c, 1),
             "note": "Needs several months of data on both sides before it means anything."}
+
+
+APPROVED = {"approved", "challan_issued", "warning_issued"}
+
+
+@router.get("/results/accuracy", dependencies=[Depends(require(Permission.RESULTS_READ))])
+async def accuracy(db: DbSession, officer: CurrentOfficer, area: str | None = None) -> dict[str, Any]:
+    """How often the system is right on real roads, judged by the officers' own decisions.
+
+    "Real" means the officer saw the violation: approved, or rejected for a reason other
+    than "no violation visible" (an unreadable plate is still a real violation).
+    """
+    where = scope.visible(Case.jurisdiction_path, officer.jurisdiction_path, area)
+    rows = (await db.execute(
+        select(Case).options(selectinload(Case.decisions))
+        .where(where, Case.status.in_(APPROVED | {"rejected", "ai_cleared"}) | Case.ai_check.is_not(None))
+        .order_by(Case.observed_at.desc()).limit(20000))).scalars().all()
+    kinds = dict((await db.execute(select(Camera.id, Camera.kind))).all())
+
+    def judged(c: Case) -> str | None:
+        if c.status in APPROVED:
+            return "real"
+        if c.status == "rejected":
+            last = c.decisions[-1] if c.decisions else None
+            return "wrong" if last is not None and last.reason_code == "not_a_violation" else "real"
+        return None
+
+    def bucket() -> dict[str, int]:
+        return {"decided": 0, "real": 0, "wrong": 0, "challans": 0}
+
+    by_v: dict[str, dict[str, int]] = {}
+    by_cam: dict[str, dict[str, int]] = {}
+    ai = {"checked_and_decided": 0, "agree": 0, "ai_yes_officer_no": 0, "ai_no_officer_yes": 0,
+          "ai_unsure": 0, "cleared": 0, "cleared_reopened": 0}
+    for c in rows:
+        j = judged(c)
+        if j:
+            for b in (by_v.setdefault(c.violation, bucket()), by_cam.setdefault(c.camera_id, bucket())):
+                b["decided"] += 1
+                b[j] += 1
+                b["challans"] += c.status in APPROVED
+        a = c.ai_check or {}
+        if c.status == "ai_cleared" or a.get("reopened_by_officer"):
+            ai["cleared"] += 1
+            ai["cleared_reopened"] += bool(a.get("reopened_by_officer"))
+        if j and a.get("status") == "done":
+            ai["checked_and_decided"] += 1
+            o = a.get("outcome")
+            if o == "unsure":
+                ai["ai_unsure"] += 1
+            elif (o == "yes") == (j == "real"):
+                ai["agree"] += 1
+            else:
+                ai["ai_yes_officer_no" if o == "yes" else "ai_no_officer_yes"] += 1
+
+    def share(b: dict[str, int], k: str) -> float | None:
+        return round(b[k] / b["decided"], 3) if b["decided"] else None
+
+    return {
+        "by_violation": [{"violation": k, "label": OFFENCES[k].label if k in OFFENCES else k, **b,
+                          "real_share": share(b, "real"), "challan_share": share(b, "challans")}
+                         for k, b in sorted(by_v.items(), key=lambda x: -x[1]["decided"])],
+        "by_camera": [{"camera_id": k, "kind": kinds.get(k, "?"), **b, "real_share": share(b, "real")}
+                      for k, b in sorted(by_cam.items(), key=lambda x: -x[1]["decided"])],
+        "ai": ai,
+    }

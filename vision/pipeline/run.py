@@ -68,7 +68,7 @@ def main() -> None:
     rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0)
     budget: dict[int, int] = {}  # minute of video -> candidates sent, to cap the model calls
     versions = {"detector": detector.version(), "faces": "yunet-2023mar+head-fallback",
-                "helmet": "helmet.onnx" if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1"}
+                "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1"}
 
     OUT.mkdir(exist_ok=True)
     stem = a.video.stem
@@ -88,7 +88,9 @@ def main() -> None:
                 at = start + timedelta(seconds=v.frame_index / fps)
                 fix = track.at(at) if track else None
                 rec = {"violation": v.violation, "track": v.track_id, "confidence": v.confidence,
-                       "frame": v.frame_index, "at": at.isoformat(), **v.extra, **({"gps": fix} if track else {})}
+                       "frame": v.frame_index, "at": at.isoformat(), **v.extra,
+                       "box": [round(f(b["box"][i] for b in v.boxes)) for f, i in ((min, 0), (min, 1), (max, 2), (max, 3))]
+                       if v.boxes else None, **({"gps": fix} if track else {})}
                 if track and fix is None:
                     print(f"  (no GPS reading within 2 s of frame {v.frame_index}: its case cannot become a challan)")
                 if a.post:

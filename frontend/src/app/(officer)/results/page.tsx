@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Impact, type Results } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type Results } from "@/lib/api";
 
 function Bars({ title, data, labels }: { title: string; data: Record<string, number>; labels?: Record<string, string> }) {
   const max = Math.max(1, ...Object.values(data));
@@ -55,12 +55,64 @@ function ImpactCard({ impact }: { impact: Impact | null }) {
   );
 }
 
+const share = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+
+/** Is the system right on real roads? Judged by the officers' own decisions. */
+function AccuracyCard({ a }: { a: Accuracy | null }) {
+  if (!a) return null;
+  const ai = a.ai;
+  const shaky = (s: number | null, n: number) => n >= 20 && s != null && s < 0.8;
+  return (
+    <div className="card mt-6 p-4">
+      <div className="label">Is the system right? (officers&apos; decisions)</div>
+      <p className="text-sm2 text-muted">
+        &quot;Real&quot; means the officer saw the violation, even if the plate could not be read. Below 80% real, reviewers
+        waste their time: fix the camera or the rule before adding more cameras.
+      </p>
+      {a.by_violation.length === 0 ? <p className="mt-2 text-sm2">No decided cases yet.</p> : (
+        <div className="mt-3 grid gap-4 lg:grid-cols-2">
+          <table className="w-full text-sm2">
+            <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">Violation</th><th className="pr-3">Decided</th><th className="pr-3">Real</th><th className="pr-3">Not a violation</th><th>Challan</th></tr></thead>
+            <tbody>{a.by_violation.map((v) => (
+              <tr key={v.violation} style={{ borderTop: "1px solid var(--border)" }}>
+                <td className="py-1.5 pr-3">{VIOLATION_LABEL[v.violation] ?? v.label}</td><td className="tabular-nums">{v.decided}</td>
+                <td className="font-medium tabular-nums" style={{ color: shaky(v.real_share, v.decided) ? "var(--danger)" : undefined }}>{share(v.real_share)}</td>
+                <td className="tabular-nums">{v.wrong}</td><td className="tabular-nums">{share(v.challan_share)}</td>
+              </tr>))}</tbody>
+          </table>
+          <table className="w-full text-sm2">
+            <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">Camera</th><th>Kind</th><th>Decided</th><th>Real</th></tr></thead>
+            <tbody>{a.by_camera.slice(0, 12).map((c) => (
+              <tr key={c.camera_id} style={{ borderTop: "1px solid var(--border)" }}>
+                <td className="mono py-1.5">{c.camera_id}</td><td>{c.kind}</td><td className="tabular-nums">{c.decided}</td>
+                <td className="font-medium tabular-nums" style={{ color: shaky(c.real_share, c.decided) ? "var(--danger)" : undefined }}>{share(c.real_share)}</td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
+      <div className="label mt-5">AI second look against the officer</div>
+      {ai.checked_and_decided === 0 && ai.cleared === 0 ? (
+        <p className="text-sm2 text-muted">No cases with an AI second look have been decided yet.</p>
+      ) : (
+        <div className="mt-1 grid gap-4 sm:grid-cols-4">
+          <div><div className="text-2xl font-semibold tabular-nums">{ai.checked_and_decided ? share(ai.agree / ai.checked_and_decided) : "—"}</div><div className="text-xs2 text-muted">agreed, of {ai.checked_and_decided} decided cases</div></div>
+          <div><div className="text-2xl font-semibold tabular-nums">{ai.ai_yes_officer_no}</div><div className="text-xs2 text-muted">AI saw a violation, officer did not</div></div>
+          <div><div className="text-2xl font-semibold tabular-nums">{ai.ai_no_officer_yes}</div><div className="text-xs2 text-muted">AI missed one the officer approved</div></div>
+          <div><div className="text-2xl font-semibold tabular-nums">{ai.cleared_reopened} / {ai.cleared}</div><div className="text-xs2 text-muted">AI clearings an officer reopened (spot checks)</div></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ResultsPage() {
   const { area } = useOfficer();
   const [r, setR] = useState<Results | null>(null);
   const [impact, setImpact] = useState<Impact | null>(null);
+  const [acc, setAcc] = useState<Accuracy | null>(null);
   useEffect(() => {
     api.results(area || undefined).then(setR, () => setR(null));
+    adminApi.accuracy(area || undefined).then(setAcc, () => setAcc(null));
   }, [area]);
   useEffect(() => {
     adminApi.impact().then(setImpact, () => setImpact(null));
@@ -84,6 +136,7 @@ export default function ResultsPage() {
           </div>
         </>
       )}
+      <AccuracyCard a={acc} />
       <ImpactCard impact={impact} />
     </div>
   );

@@ -407,3 +407,14 @@ Every evidence frame carries its own location, **frozen when it arrives**. Re-su
 - **Still to do:**
   - Get the map: an `.mbtiles` file of Jharkhand made from OpenStreetMap data (credit "© OpenStreetMap contributors"), or tiles from the state's GIS / Bhuvan.
   - Recording how each device keeps its clock right (GPS or NTP time), for the certificate.
+
+## Proving it on real roads (tools ready, 23 Dec 2026)
+
+| Question | Tool | What it needs |
+|---|---|---|
+| How many real violations does it catch, and how many false alarms? | `vision/pipeline/trial.py`: compares the software's output with a person's `<clip>.truth.csv`; HTML report with catches, misses, false alarms per hour, a confidence cut-off table, and a zoomed, face-blurred picture of every miss and false alarm | Real clips + one person watching each clip first |
+| Is it right once live? | Results → "Is the system right?": from officers' decisions, per violation and per camera, plus AI second look against the officer and AI clearings reopened by spot checks | Decided cases |
+| Can it judge helmets? | `vision/pipeline/heads.py`: `export` cuts rider heads from video, `label.html` labels them offline (H/B/U), `train` fits a small model on a laptop CPU and picks the cut-off for 95% right "bare head" calls on held-back pictures, then deletes the head pictures | 400+ labelled heads, from cameras where heads are 24 px or bigger |
+| Does Indicus answer well? | `backend/scripts/indicus_trial.py`: shows the plan and sends nothing without `--yes`; at most 20 second looks (model calls); compares with officer decisions; Forensic AI on given photos | Indicus connection and your go-ahead |
+
+**Finding from the Cuttack sample:** on a wide, high junction camera the largest rider head is 16 px (median 10). Helmets cannot be judged from such footage by anyone. Helmet enforcement needs cameras framing two lanes within about 25 m; the field guide now says so.

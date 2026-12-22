@@ -36,6 +36,8 @@ For the team filming road footage in Ranchi to train HarSadak’s models. Print 
 - Stabilisation **on** when moving, **off** on a tripod.
 - Clips in **10-minute files** (most cameras do this on their own). Don’t keep stopping and starting.
 - Date, time and GPS stamp **on**.
+- **Size test for helmets.** A rider's head must be at least **24 pixels tall** in the video (a rider about **100 pixels** tall), or nobody, person or software, can tell a helmet from hair. In our test on a wide, high city camera (Cuttack) the biggest head was 16 pixels and most were 10: fine for counting traffic, useless for helmets. So frame **two lanes, not the whole junction**, and keep the camera within about 25 m of where riders pass. Check one clip on a laptop on day one.
+- Patrol vehicle and phone setups: turn on a **GPS logger app** that saves a CSV or GPX file, and start it before filming. Without it, footage from moving cameras cannot become a challan.
 
 ## 4. The three setups
 
@@ -84,7 +86,8 @@ Avoid filming near police stations, army or other security sites, protests, reli
 2. Play the start of a few clips from each camera to check they recorded.
 3. Make a **second copy** on the team’s secure storage. Only then wipe the cards.
 4. Send the location sheet to the team lead.
-5. **Never** copy footage to a phone gallery, WhatsApp, Google Drive or any personal account.
+5. For trial clips: one person watches each clip and writes down every violation they see in `<clip name>.truth.csv` (start, end, violation, note), **before** seeing what the software found. This is how we measure catches and false alarms (see `vision/pipeline/trial.py`).
+6. **Never** copy footage to a phone gallery, WhatsApp, Google Drive or any personal account.
 
 ## 9. Staged clips with volunteers
 

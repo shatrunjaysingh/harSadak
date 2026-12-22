@@ -47,11 +47,11 @@ class GpsTrack:
         self.times = [f.at.timestamp() for f in self.fixes]
 
     @staticmethod
-    def load(path: Path) -> "GpsTrack":
+    def load(path: Path) -> GpsTrack:
         text = path.read_text(encoding="utf-8", errors="replace")
         if path.suffix.lower() == ".gpx" or text.lstrip().startswith("<"):
             fixes = []
-            for m in re.finditer(r"<trkpt[^>]*lat=\"([-\d.]+)\"[^>]*lon=\"([-\d.]+)\"[^>]*>(.*?)</trkpt>", text, re.S):
+            for m in re.finditer(r"<trkpt[^>]*lat=\"([-\d.]+)\"[^>]*lon=\"([-\d.]+)\"[^>]*>(.*?)</trkpt>", text, re.DOTALL):
                 t = re.search(r"<time>([^<]+)</time>", m.group(3))
                 hdop = re.search(r"<hdop>([^<]+)</hdop>", m.group(3))
                 if t:

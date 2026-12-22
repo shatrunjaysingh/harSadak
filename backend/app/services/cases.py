@@ -170,6 +170,7 @@ async def reopen(db: AsyncSession, case: Case, officer: Officer) -> Case:
     if case.status != "ai_cleared":
         raise CaseError("Only a case the AI cleared can be reopened.")
     case.status = "needs_plate"
+    case.ai_check = {**(case.ai_check or {}), "reopened_by_officer": True}  # the AI was wrong: counted in Results
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="case.reopened",
                        record_type="case", record_id=str(case.id), detail={"case": case.number})
     await db.commit()

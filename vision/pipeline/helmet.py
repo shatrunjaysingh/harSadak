@@ -23,9 +23,17 @@ class HelmetClassifier:
     def __init__(self, model: Path = HELMET) -> None:
         self.net = cv2.dnn.readNet(str(model))
 
+    threshold = 0.7
+    version = "helmet.onnx"
+
     @staticmethod
-    def load() -> "HelmetClassifier | None":
-        return HelmetClassifier() if HELMET.exists() else None
+    def load():
+        """The ONNX model if there is one, else the one trained here (pipeline.heads), else None."""
+        if HELMET.exists():
+            return HelmetClassifier()
+        from .heads import MODEL, TrainedHelmet
+
+        return TrainedHelmet(MODEL) if MODEL.exists() else None
 
     def p_bare(self, frame: np.ndarray, rider: Det) -> float:
         x1, y1, x2, y2 = (int(v) for v in rider.box)

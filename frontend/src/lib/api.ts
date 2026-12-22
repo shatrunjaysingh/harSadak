@@ -60,6 +60,14 @@ export type CaseSummary = {
 
 export type Box = { label: string; box: [number, number, number, number]; score?: number };
 
+type Judged = { decided: number; real: number; wrong: number; challans: number; real_share: number | null };
+export type Accuracy = {
+  by_violation: (Judged & { violation: string; label: string; challan_share: number | null })[];
+  by_camera: (Judged & { camera_id: string; kind: string })[];
+  ai: { checked_and_decided: number; agree: number; ai_yes_officer_no: number; ai_no_officer_yes: number;
+        ai_unsure: number; cleared: number; cleared_reopened: number };
+};
+
 export type CaseLocation =
   | { status: "uncertain"; problems: string[] }
   | {
@@ -401,6 +409,7 @@ export const adminApi = {
   decideAppeal: (id: string, decision: "upheld" | "cancelled", note: string) =>
     call<{ status: string }>(`/appeals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   impact: () => call<Impact>("/results/impact"),
+  accuracy: (area?: string) => call<Accuracy>(`/results/accuracy${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   cameras: () => call<CameraRow[]>("/cameras"),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
   surveyCamera: (id: string, body: Record<string, unknown>) =>

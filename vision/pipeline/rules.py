@@ -119,9 +119,10 @@ class Rules:
             bare = t.data.get("bare")
             if bare:
                 b = np.array(bare)
-                hits = (b >= 0.7).sum()
+                cut = getattr(self.helmet, "threshold", 0.7)
+                hits = (b >= cut).sum()
                 if hits >= 3:
-                    out.append(Violation("no_helmet", t.id, round(float(np.median(b[b >= 0.7])), 3),
+                    out.append(Violation("no_helmet", t.id, round(float(np.median(b[b >= cut])), 3),
                                          best[0], best[2], best[1]))
             if self.helmet_candidates and not any(v.violation == "triple_riding" for v in out):
                 riders = [b for b in best[2] if b["label"] == "person"]
