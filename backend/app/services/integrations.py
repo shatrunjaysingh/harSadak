@@ -161,7 +161,8 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
             ok, msg = False, "Enter the address and API key."
         else:
             try:
-                r = httpx.get(f"{url}/api/health", timeout=8)
+                async with httpx.AsyncClient(timeout=8) as http:
+                    r = await http.get(f"{url}/api/health")
                 ok, msg = r.status_code == 200, f"Indicus answered {r.status_code}."
             except httpx.HTTPError as e:
                 ok, msg = False, f"Could not reach Indicus ({type(e).__name__})."

@@ -3,7 +3,7 @@ their area, and secrets never come back out."""
 
 from __future__ import annotations
 
-from tests.conftest import PASSWORD, ingest, login
+from tests.conftest import ingest, login
 
 
 async def new_officer(client, role, path, username):

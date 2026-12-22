@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from app.api.deps import CurrentOfficer, DbSession, require
-from app.core.rbac import Permission
 from app.config import settings
 from app.core import scope
 from app.core.offences import OFFENCES
+from app.core.rbac import Permission
 from app.models import CitizenReport, Jurisdiction
 from app.services import face_blur, integrations, reports
 

@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentOfficer, DbSession, require
-from app.core.rbac import Permission
 from app.core import audit, scope
+from app.core.rbac import Permission
 from app.models import PatrolSite
 from app.services import integrations, patrol
 

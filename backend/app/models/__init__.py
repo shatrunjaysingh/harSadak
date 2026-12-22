@@ -6,11 +6,30 @@ from app.models.evidence import EvidenceFile
 from app.models.jurisdiction import Jurisdiction
 from app.models.officer import Officer
 from app.models.patrol import PatrolSite
+from app.models.report import CitizenReport, ReportFrame, Warning
 from app.models.settings import FeatureSetting, Integration
 from app.models.workflow import Appeal, CrashStat, OutboxMessage, Policy
-from app.models.report import CitizenReport, ReportFrame, Warning
 
 __all__ = [
-    "AuditEntry", "Base", "Camera", "Case", "Challan", "Detection", "EvidenceFile", "Jurisdiction",
-    "Officer", "OfficerDecision", "VehicleLookup", "CitizenReport", "ReportFrame", "Warning", "PatrolSite", "Integration", "FeatureSetting", "Appeal", "CrashStat", "OutboxMessage", "Policy",
+    "Appeal",
+    "AuditEntry",
+    "Base",
+    "Camera",
+    "Case",
+    "Challan",
+    "CitizenReport",
+    "CrashStat",
+    "Detection",
+    "EvidenceFile",
+    "FeatureSetting",
+    "Integration",
+    "Jurisdiction",
+    "Officer",
+    "OfficerDecision",
+    "OutboxMessage",
+    "PatrolSite",
+    "Policy",
+    "ReportFrame",
+    "VehicleLookup",
+    "Warning",
 ]

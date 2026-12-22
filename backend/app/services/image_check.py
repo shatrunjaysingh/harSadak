@@ -83,7 +83,7 @@ def crop(jpeg: bytes, boxes: list[dict[str, Any]]) -> bytes:
     return out.getvalue()
 
 
-_JSON = re.compile(r"\{.*\}", re.S)
+_JSON = re.compile(r"\{.*\}", re.DOTALL)
 
 
 def parse(text: str) -> dict[str, Any] | None:

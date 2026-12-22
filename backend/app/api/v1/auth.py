@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
@@ -12,12 +13,10 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentOfficer, DbSession
 from app.config import settings
-from datetime import UTC, datetime
-
 from app.core import audit, rbac
 from app.core.security import check_password, hash_password, make_session_token
-from app.services.passwords import PasswordError, check_strength
 from app.models import Officer
+from app.services.passwords import PasswordError, check_strength
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

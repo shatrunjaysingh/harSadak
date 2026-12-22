@@ -14,17 +14,17 @@ os.environ["INGEST_TOKEN"] = "test-ingest-token"
 os.environ["ENVIRONMENT"] = "development"
 os.environ["SESSION_SECRET"] = "test-session-secret-that-is-long-enough-0123"
 
-import pytest  # noqa: E402
-import pytest_asyncio  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
-from PIL import Image  # noqa: E402
-from sqlalchemy import text  # noqa: E402
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from PIL import Image
+from sqlalchemy import text
 
-from app.api.v1 import auth as auth_routes  # noqa: E402
-from app.core.security import hash_password  # noqa: E402
-from app.db import SessionLocal, engine  # noqa: E402
-from app.main import app  # noqa: E402
-from app.models import Base, Camera, Jurisdiction, Officer  # noqa: E402
+from app.api.v1 import auth as auth_routes
+from app.core.security import hash_password
+from app.db import SessionLocal, engine
+from app.main import app
+from app.models import Base, Camera, Jurisdiction, Officer
 
 PASSWORD = "test-password-1"
 INGEST = {"Authorization": "Bearer test-ingest-token"}

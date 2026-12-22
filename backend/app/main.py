@@ -12,7 +12,20 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import audit_log, auth, cases, evidence, ingest, officers, owners, patrol, reference, reports, results, settings as settings_routes
+from app.api.v1 import (
+    audit_log,
+    auth,
+    cases,
+    evidence,
+    ingest,
+    officers,
+    owners,
+    patrol,
+    reference,
+    reports,
+    results,
+)
+from app.api.v1 import settings as settings_routes
 from app.config import settings
 from app.core import crypto
 from app.services.cases import CaseError

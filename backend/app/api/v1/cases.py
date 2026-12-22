@@ -11,9 +11,9 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentOfficer, DbSession, require
-from app.core.rbac import Permission
 from app.core import scope
 from app.core.offences import OFFENCES
+from app.core.rbac import Permission
 from app.models import AuditEntry, Case, CitizenReport
 from app.services import cases
 
