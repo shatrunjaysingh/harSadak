@@ -1,0 +1,60 @@
+"""Settings, read from the environment or backend/.env (same convention as Indicus)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # --- Core ---
+    #: The product's name, shown in the UI and on documents. Kept in one place
+    #: because the name is provisional.
+    product_name: str = "HarSadak"
+    environment: str = "development"
+    api_v1_prefix: str = "/api/v1"
+
+    # --- Datastores ---
+    database_url: str = "postgresql+asyncpg://localhost:5432/traffic"
+    #: Evidence files, named by their SHA-256. Write-once.
+    evidence_dir: Path = Path("var/evidence")
+
+    # --- Personal data ---
+    #: Encrypts owner names, addresses and phone numbers at rest. Required outside
+    #: development: the app refuses to start without it (see core/crypto.py).
+    pii_encryption_key: str = ""
+
+    # --- Officer sessions ---
+    #: Signs session cookies. Must be a long random value outside development.
+    session_secret: str = "dev-only-change-me"
+    session_hours: int = 10
+    session_cookie: str = "session"
+    #: Secure flag on the cookie: on behind HTTPS, off for local http.
+    cookie_secure: bool = False
+
+    # --- Vision service ---
+    #: The vision service sends detections with this bearer token.
+    ingest_token: str = "dev-ingest-token"
+
+    # --- Indicus (language work: notices, appeals, certificates, helpline) ---
+    #: Empty base URL means Indicus is not connected; fixed templates are used.
+    indicus_base_url: str = ""
+    indicus_api_key: str = ""
+    indicus_workspace_id: str = ""
+    indicus_api_prefix: str = "/api/v1"
+    indicus_notice_agent_id: str = ""
+
+    #: Phase 0 makes demonstration documents only; every challan PDF says so.
+    demo_mode: bool = True
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

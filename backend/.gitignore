@@ -1,0 +1,5 @@
+.env
+.dev-credentials
+var/
+.venv/
+.pytest_cache/

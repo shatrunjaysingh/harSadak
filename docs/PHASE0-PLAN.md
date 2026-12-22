@@ -151,6 +151,42 @@ Low-confidence cases are never dropped silently: they go to the officer marked â
 - **Phase 0:** one workstation or cloud machine with an NVIDIA GPU (e.g. an L4 or RTX 4090), processing recorded video, not live feeds.
 - **Later (Phase 3, vehicle cameras):** NVIDIA Jetson Orin units on police vehicles, running the same ONNX models through TensorRT.
 
+## Image sources: what can catch a violation and what cannot
+
+Every source posts to the same ingest endpoint with a camera record (its `kind`, its area and,
+for challans, its Rule 167A approval). Only sources that see a number plate and a rider's head
+can start a challan case.
+
+| Source | Sees plate and helmet? | Use | Status |
+|---|---|---|---|
+| Fixed pole cameras, Smart City / ITMS CCTV (Ranchi Smart City ICCC) | Yes | Challan cases | Phase 0 (recorded footage), live feeds after |
+| Police-vehicle and bus dashcams | Yes | Challan cases away from fixed poles | Phase 0 test footage |
+| Body-worn cameras | Yes | Challan cases at checkpoints | After Phase 0 |
+| Toll plaza cameras (NHAI) | Yes, cars and trucks | Wrong side, seat belt later | Needs NHAI data sharing |
+| Drones | At low altitude, sometimes | Wrong side and crowding at junctions; plate reads unreliable | After Phase 0, needs state notification and DGCA rules |
+| Citizen phone reports | Yes | **Warnings only**, never a challan | Weeks 5â€“6 |
+| Satellite imagery | **No** | Planning only (below) | Optional, after Phase 0 |
+| Street-level imagery (Mapillary, open licence) | Sometimes | Training data and road context, never enforcement | Check licence per use |
+
+### Why satellites cannot catch violations
+
+- Most high-resolution commercial satellites resolve about 30 cm per pixel; a few newer ones aim
+  for about 10 cm. A helmet is about 25 cm across, so it is one to three pixels seen from directly
+  above, and a plate's characters (about 5 cm, on a vertical surface) are not visible at all.
+- A satellite passes over a spot once or twice a day, for a moment. Violations last seconds.
+- Satellite images are not a CMVR Rule 167A approved device, so they could never support a challan.
+
+### What satellites are good for here
+
+- **Where to put cameras.** Combine satellite road maps with IRAD crash locations to rank stretches
+  with many deaths and no camera. This is the "every road" argument in numbers.
+- **Road context for each camera.** Lane geometry, junctions, schools and markets near a site.
+- **Changes over time.** New bypasses and widened roads that need lanes redrawn.
+
+Sources: ISRO Bhuvan (free, Indian, fits a government buyer), Sentinel-2 (free, 10 m, only for
+large features), Google/Esri basemaps (licence limits on analysis; check before use), and paid
+high-resolution imagery (Maxar, Planet, NRSC via ISRO) only if a state asks for it.
+
 ## The HarSadak app
 
 ### Case life cycle

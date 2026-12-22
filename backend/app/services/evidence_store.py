@@ -1,0 +1,60 @@
+"""Evidence storage: content-addressed and write-once.
+
+A file is stored under its own SHA-256, so its name proves its content, and storing the
+same bytes twice returns the existing record. Nothing here overwrites or deletes a file;
+removing footage with no violation will be a separate, audited retention job.
+
+Phase 0 keeps files on local disk. The interface is small so that an S3-compatible store
+in the state data centre can replace it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models import EvidenceFile
+
+EXT = {"image/jpeg": ".jpg", "image/png": ".png", "video/mp4": ".mp4", "application/pdf": ".pdf"}
+
+
+class EvidenceIntegrityError(IOError):
+    pass
+
+
+def _root() -> Path:
+    return Path(settings.evidence_dir)
+
+
+async def store(db: AsyncSession, data: bytes, *, kind: str, mime: str) -> EvidenceFile:
+    if mime not in EXT:
+        raise ValueError(f"Evidence type not accepted: {mime}")
+    digest = hashlib.sha256(data).hexdigest()
+    found = (await db.execute(select(EvidenceFile).where(EvidenceFile.sha256 == digest))).scalar_one_or_none()
+    if found is not None:
+        return found
+    rel = Path(digest[:2]) / f"{digest}{EXT[mime]}"
+    path = _root() / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        tmp = path.with_suffix(path.suffix + ".part")
+        tmp.write_bytes(data)
+        os.chmod(tmp, 0o444)
+        tmp.replace(path)
+    ev = EvidenceFile(sha256=digest, kind=kind, mime=mime, size=len(data), path=str(rel))
+    db.add(ev)
+    await db.flush()
+    return ev
+
+
+def read(ev: EvidenceFile) -> bytes:
+    data = (_root() / ev.path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != ev.sha256:
+        # A changed file is never served as evidence.
+        raise EvidenceIntegrityError(f"Evidence file {ev.id} does not match its recorded hash")
+    return data

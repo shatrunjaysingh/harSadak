@@ -1,0 +1,63 @@
+"""The traffic enforcement API.
+
+Officers use it through the web app (session cookie). The vision service uses only
+POST /api/v1/ingest/detections (bearer token). Nothing here lets the vision service, a
+schedule or any other caller approve a case.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.api.v1 import auth, cases, evidence, ingest, reference, results
+from app.config import settings
+from app.core import crypto
+from app.services.cases import CaseError
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    crypto.check_key()  # no key outside development: refuse to start
+    if settings.environment != "development":
+        weak = [name for name, value, default in (
+            ("SESSION_SECRET", settings.session_secret, "dev-only-change-me"),
+            ("INGEST_TOKEN", settings.ingest_token, "dev-ingest-token"),
+        ) if value == default or len(value) < 32]
+        if weak or not settings.cookie_secure:
+            raise RuntimeError(f"Refusing to start: set strong {', '.join(weak) or 'values'} and COOKIE_SECURE=true.")
+    yield
+
+
+app = FastAPI(title=settings.product_name, version="0.1.0", lifespan=lifespan,
+              docs_url="/api/docs" if settings.environment == "development" else None, redoc_url=None,
+              openapi_url="/api/openapi.json" if settings.environment == "development" else None)
+
+for module in (auth, ingest, cases, evidence, reference, results):
+    app.include_router(module.router, prefix=settings.api_v1_prefix)
+
+
+@app.exception_handler(CaseError)
+async def _case_error(_: Request, exc: CaseError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.middleware("http")
+async def _headers(request: Request, call_next):
+    response = await call_next(request)
+    # Responses can hold plates, evidence and officer names: never cache them anywhere.
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.get("/api/health")
+async def health() -> dict[str, object]:
+    from app.services.indicus_client import connected
+
+    return {"ok": True, "demo_mode": settings.demo_mode, "indicus_connected": connected()}

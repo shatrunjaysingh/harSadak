@@ -1,0 +1,1409 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design system — "Instrument".
+ *
+ * This product is a record of what agents did, under rules somebody has to be
+ * able to prove were enforced. Almost every surface in it is identifiers,
+ * timestamps, durations, costs and dispositions. So it should look like a well
+ * set instrument that produces documents, not like a dashboard.
+ *
+ * Three decisions carry the identity, and each is a departure from what it was:
+ *
+ *   **Monospace is the chrome, not the code.** Labels, table headers, badges,
+ *   metrics and identifiers are all set in mono. This is the single change that
+ *   makes the interface read as an instrument rather than a form — and it is
+ *   honest, because these are the parts that genuinely line up.
+ *
+ *   **Colour only ever means something.** The chrome is monochrome. Jade means
+ *   contained, amber means attention, red means failure, and the domain hues
+ *   mark what kind of thing you are looking at. Nothing is coloured to look
+ *   nice, which is what makes the coloured things legible at a glance.
+ *
+ *   **Hairlines rather than shadowed boxes.** A static card is a region, not an
+ *   object that floats. Elevation is reserved for things that genuinely sit
+ *   above the page — a menu, a dialog — so it means "this is temporary and on
+ *   top" instead of "this is a div".
+ *
+ * The product's promise is that a customer's data stays inside a boundary, so
+ * the visual language is precision and containment rather than warmth.
+ *
+ *   Neutrals   Cool graphite. Calm, technical, gets out of the way of data.
+ *   Indigo     Action and navigation. Where you are, what you can press.
+ *   Jade       Reserved for one meaning only: contained. A run that never left
+ *              their cloud, a workspace retaining nothing, a healthy connector.
+ *              Never used for generic success, so it keeps that meaning.
+ *   Amber/Red  Attention and failure.
+ *
+ * Three surface layers (bg → surface → raised) let a panel nest inside a card
+ * without borders doing all the work.
+ *
+ * --- what changed, and why -------------------------------------------------
+ *
+ * **A type scale that has a middle.** Everything was 13px body, 11px labels and
+ * a 22px page title, with `.h-section` set at the same size as body text. That
+ * is not a hierarchy — it is one size with two exceptions, and it left every
+ * screen reading as an undifferentiated field that has to be parsed rather than
+ * scanned. The steps below are a real scale, and the sizes between 13 and 22
+ * are the ones that were missing.
+ *
+ * **A quieter ground.** Three radial gradients at 0.30 alpha, under a gradient
+ * topbar and a gradient sidebar, is a lot of colour for a surface people read
+ * numbers off all day. Dropped to a tenth of that: the plane is still there,
+ * and it no longer competes with the content. Precision reads as expensive;
+ * saturation reads as a template.
+ *
+ * **Motion as tokens rather than per-component guesses.** Durations were 120,
+ * 160 and 200ms with three different easings, chosen separately each time. One
+ * set, used everywhere, is what makes an interface feel like one object — and
+ * all of it collapses to nothing under prefers-reduced-motion.
+ */
+:root {
+  /* The ground is tinted and clearly darker than the cards. Previously it was
+     #f7f8f9 against #ffffff cards — a 3% difference — so the page read as one
+     flat white sheet and no amount of gradient behind the cards could show. */
+  /* A restrained cool slate with a faint violet cast — clearly a different
+     plane from the white cards, without putting a saturated field behind
+     everything a person reads all day. The saturation lives in the chrome
+     gradients below, where it is seen but not read through. */
+  /* Warm paper rather than cool slate. The ground a document sits on, with the
+     cards a shade brighter than it — the same relationship a printed page has
+     to the desk. */
+  --bg: #f1f0ed;
+  --surface: #fbfbfa;
+  --raised: #f0efec;
+  --chrome: #ecebe7;
+  --chrome-blur: rgba(236, 235, 231, 0.88);
+
+  /* Chrome gradients. These two surfaces are on screen on every page, so this
+     is where colour is actually seen — unlike a wash behind opaque cards.
+     Kept tinted rather than saturated in light mode so the muted button text
+     on top of them keeps its contrast. */
+  /* Flat, not gradients. Two large tinted gradients are the most visible
+     surfaces in the product and they were doing the most to date it: a gradient
+     is a decision that has to keep being right at every window size, and at
+     1500px wide the middle stop lands somewhere different than it does at 900.
+     A single tone with one hairline of separation is what precise software
+     looks like, and it lets the accent be the only saturated thing on screen. */
+  --topbar: #f7f6f4;
+
+  /* --- the sidebar, as its own little theme ---------------------------------
+     Ink-dark in BOTH themes. This is the app's silhouette: one strong surface
+     that makes the product recognisable from across a room, where a grey strip
+     beside a grey page made it look like the template it shipped from. Deep
+     navy from the accent's own family, not neutral black, so the chrome and
+     the action colour read as one identity.
+     Everything drawn on it uses these tokens and nothing else — that is what
+     lets the content area switch theme while the sidebar stays itself. */
+  --sidebar: #10182b;
+  --sidebar-raised: #1c2540;        /* hover */
+  --sidebar-border: #232e4c;
+  --sidebar-fg: #e7eaf3;
+  --sidebar-muted: #8c95af;
+  --sidebar-accent: #8fb0f7;        /* the accent, bright enough for ink */
+  --sidebar-active: rgba(143, 176, 247, 0.13);
+
+  --border: #dedcd6;
+  --border-strong: #c4c1b8;
+  --fg: #17181a;
+  --fg-soft: #40433f;
+  --muted: #63665f;  /* Dark enough to clear WCAG AA (4.5) on the tinted chrome gradients. */
+
+  /* --- type ---------------------------------------------------------------
+     A scale rather than a handful of literals. Named for the job each does, so
+     a heading is chosen by what it is rather than by picking a number that
+     looked right next to the last one. The ratio is deliberately tight (~1.2):
+     this is a dense product, and a dramatic scale would waste the vertical
+     space that a table of runs actually needs. */
+  --text-micro: 10.5px;   /* uppercase eyebrows, tabular annotations */
+  --text-xs: 11.5px;      /* labels, badges, timestamps */
+  --text-sm: 12.5px;      /* dense data: table cells, trace rows */
+  --text-base: 13.5px;    /* body */
+  --text-md: 15px;        /* lead paragraphs, card titles */
+  --text-lg: 17px;        /* section headings */
+  --text-xl: 21px;        /* page titles (secondary surfaces) */
+  --text-2xl: 27px;       /* the one number on a screen that matters */
+  --text-3xl: 32px;       /* page titles. The top of the scale stepped up:
+                             a 27px title over 13.5px body read as a big label,
+                             not as a page's name. This is the step that makes
+                             a screen open with confidence. */
+
+  /* Tracking tightens as size grows, which is what stops a large heading
+     looking loose and a small label looking cramped. */
+  --track-tight: -0.021em;
+  --track-snug: -0.011em;
+  --track-normal: -0.004em;
+  --track-wide: 0.055em;
+
+  /* --- motion ---------------------------------------------------------------
+     One set, used everywhere. Three durations because there are three kinds of
+     change: something acknowledging a press, something moving, and something
+     arriving. */
+  --dur-instant: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Slightly past the target and back. Used only where something should feel
+     physical — a press, a panel opening — never on a colour change, where it
+     reads as a glitch. */
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Ink rather than indigo. #4f46e5 is the colour every framework ships as its
+     default, and a product whose argument is precision should not be wearing
+     the same accent as everything else on the buyer's screen. This is dark
+     enough to sit in the monochrome family and blue enough to read as
+     interactive — it is the only saturated thing in the chrome. */
+  --accent: #1c3f8f;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(28, 63, 143, 0.075);
+  --accent-border: rgba(28, 63, 143, 0.26);
+
+  /* "Contained" — data sovereignty states only. */
+  --jade: #047857;
+  --jade-soft: rgba(4, 120, 87, 0.10);
+  --jade-border: rgba(4, 120, 87, 0.26);
+
+  --success: #047857;
+  --success-soft: rgba(4, 120, 87, 0.10);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.11);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.09);
+  --info: #0369a1;
+  --info-soft: rgba(3, 105, 161, 0.10);
+
+
+  /* Domain hues.
+     Agents, pipelines, skills and connections are different kinds of thing, and
+     an app where they all render identically has to be read rather than scanned.
+     Used only on icon chips and tile marks — never as a background — so the page
+     stays calm while remaining navigable by colour.
+     Deliberately no green: jade means one thing here, and diluting it would cost
+     the only visual signal the product is sold on. */
+  --d-agent: #4f46e5;
+  --d-agent-soft: rgba(79, 70, 229, 0.10);
+  --d-pipeline: #7c3aed;
+  --d-pipeline-soft: rgba(124, 58, 237, 0.10);
+  --d-skill: #b45309;
+  --d-skill-soft: rgba(180, 83, 9, 0.10);
+  --d-connect: #0e7490;
+  --d-connect-soft: rgba(14, 116, 144, 0.10);
+  --d-knowledge: #be185d;
+  --d-knowledge-soft: rgba(190, 24, 93, 0.09);
+  --d-catalog: #4338ca;
+  --d-catalog-soft: rgba(67, 56, 202, 0.09);
+
+  /* Elevation. Three steps, so the thing that matters can sit forward without
+     every card competing for attention. */
+  /* Three steps, and after this commit they are used for three things rather
+     than sprayed on everything: sm is a card under the pointer, md is a menu,
+     lg is a dialog. */
+  --shadow-sm:
+    0 1px 2px rgba(23, 24, 26, 0.05),
+    0 2px 8px -3px rgba(23, 24, 26, 0.09);
+  --shadow-md:
+    0 1px 2px rgba(20, 23, 26, 0.05),
+    0 8px 20px -6px rgba(20, 23, 26, 0.13);
+  --shadow-lg:
+    0 2px 4px rgba(20, 23, 26, 0.06),
+    0 22px 48px -14px rgba(20, 23, 26, 0.20);
+
+  /* A very soft wash so the page has a plane rather than a flat fill. */
+  /* None. A wash behind opaque cards is a colour nobody sees and a gradient
+     that has to keep being right at every window size. Paper is not lit from a
+     corner. */
+  --page-wash: none;
+
+  /* The chat panel gets its own, warmer and stronger: it is one surface a person
+     stares at for a long time, and it should feel like a place rather than a
+     form. Kept behind an opaque-enough surface that body text contrast is
+     unaffected. */
+  --chat-wash:
+    radial-gradient(760px 520px at 0% 0%, rgba(79, 70, 229, 0.075), transparent 72%),
+    radial-gradient(680px 480px at 100% 100%, rgba(14, 116, 144, 0.055), transparent 70%);
+}
+
+:root:not([data-theme="light"]) {
+  @media (prefers-color-scheme: dark) {
+    --bg: #0c0d0f;
+    --surface: #141618;
+    --raised: #1b1d20;
+    --chrome: #0a0b0d;
+    --chrome-blur: rgba(10, 11, 13, 0.88);
+
+    --topbar: #111315;
+
+    /* Darker than the content plane and blued the same way as light mode, so
+       switching theme changes the pages without changing the product's
+       silhouette. */
+    --sidebar: #0b0f1a;
+    --sidebar-raised: #161c2c;
+    --sidebar-border: #1f2739;
+    --sidebar-fg: #e7eaf3;
+    --sidebar-muted: #828baa;
+    --sidebar-accent: #8fb0f7;
+    --sidebar-active: rgba(143, 176, 247, 0.13);
+
+    --border: #26282b;
+    --border-strong: #3a3d41;
+    --fg: #eceef0;
+    --fg-soft: #b9bfc5;
+    --muted: #858d95;
+
+    --accent: #7ba7f5;
+    --accent-fg: #0a0d14;
+    --accent-soft: rgba(123, 167, 245, 0.12);
+    --accent-border: rgba(123, 167, 245, 0.30);
+
+    --jade: #34d399;
+    --jade-soft: rgba(52, 211, 153, 0.12);
+    --jade-border: rgba(52, 211, 153, 0.32);
+
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.12);
+    --warning: #f0b45e;
+    --warning-soft: rgba(240, 180, 94, 0.13);
+    --danger: #f2708c;
+    --danger-soft: rgba(242, 112, 140, 0.13);
+    --info: #60b5e8;
+    --info-soft: rgba(96, 181, 232, 0.13);
+
+
+    --d-agent: #8b85f0;
+    --d-agent-soft: rgba(139, 133, 240, 0.14);
+    --d-pipeline: #a78bfa;
+    --d-pipeline-soft: rgba(167, 139, 250, 0.14);
+    --d-skill: #f0b45e;
+    --d-skill-soft: rgba(240, 180, 94, 0.13);
+    --d-connect: #5eb8d4;
+    --d-connect-soft: rgba(94, 184, 212, 0.13);
+    --d-knowledge: #f472b6;
+    --d-knowledge-soft: rgba(244, 114, 182, 0.13);
+    --d-catalog: #a5b4fc;
+    --d-catalog-soft: rgba(165, 180, 252, 0.12);
+
+    --shadow-sm:
+      0 1px 1px rgba(0, 0, 0, 0.4),
+      0 2px 6px -2px rgba(0, 0, 0, 0.55);
+    --shadow-md:
+      0 1px 2px rgba(0, 0, 0, 0.45),
+      0 8px 22px -6px rgba(0, 0, 0, 0.62);
+    --shadow-lg:
+      0 2px 4px rgba(0, 0, 0, 0.5),
+      0 24px 52px -14px rgba(0, 0, 0, 0.78);
+
+    /* Cooler and dimmer than the light wash — the same intensity reads as
+       fog on a dark ground. */
+    --page-wash: none;
+
+    --chat-wash:
+      radial-gradient(760px 520px at 0% 0%, rgba(139, 133, 240, 0.12), transparent 72%),
+      radial-gradient(680px 480px at 100% 100%, rgba(94, 184, 212, 0.075), transparent 70%);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0c0d0f;
+  --surface: #141618;
+  --raised: #1b1d20;
+  --chrome: #0a0b0d;
+  --chrome-blur: rgba(10, 11, 13, 0.88);
+
+  --topbar: #111315;
+
+  --sidebar: #0b0f1a;
+  --sidebar-raised: #161c2c;
+  --sidebar-border: #1f2739;
+  --sidebar-fg: #e7eaf3;
+  --sidebar-muted: #828baa;
+  --sidebar-accent: #8fb0f7;
+  --sidebar-active: rgba(143, 176, 247, 0.13);
+
+  --border: #26282b;
+  --border-strong: #3a3d41;
+  --fg: #eceef0;
+  --fg-soft: #b9bfc5;
+  --muted: #858d95;
+
+  --accent: #7ba7f5;
+  --accent-fg: #0a0d14;
+  --accent-soft: rgba(123, 167, 245, 0.12);
+  --accent-border: rgba(123, 167, 245, 0.30);
+
+  --jade: #34d399;
+  --jade-soft: rgba(52, 211, 153, 0.12);
+  --jade-border: rgba(52, 211, 153, 0.32);
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --warning: #f0b45e;
+  --warning-soft: rgba(240, 180, 94, 0.13);
+  --danger: #f2708c;
+  --danger-soft: rgba(242, 112, 140, 0.13);
+  --info: #60b5e8;
+  --info-soft: rgba(96, 181, 232, 0.13);
+
+  --d-agent: #8b85f0;
+  --d-agent-soft: rgba(139, 133, 240, 0.14);
+  --d-pipeline: #a78bfa;
+  --d-pipeline-soft: rgba(167, 139, 250, 0.14);
+  --d-skill: #f0b45e;
+  --d-skill-soft: rgba(240, 180, 94, 0.13);
+  --d-connect: #5eb8d4;
+  --d-connect-soft: rgba(94, 184, 212, 0.13);
+  --d-knowledge: #f472b6;
+  --d-knowledge-soft: rgba(244, 114, 182, 0.13);
+  --d-catalog: #a5b4fc;
+  --d-catalog-soft: rgba(165, 180, 252, 0.12);
+
+  --shadow-sm:
+    0 1px 1px rgba(0, 0, 0, 0.4),
+    0 2px 6px -2px rgba(0, 0, 0, 0.55);
+  --shadow-md:
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 8px 22px -6px rgba(0, 0, 0, 0.62);
+  --shadow-lg:
+    0 2px 4px rgba(0, 0, 0, 0.5),
+    0 24px 52px -14px rgba(0, 0, 0, 0.78);
+
+    --page-wash: none;
+
+  --chat-wash:
+    radial-gradient(760px 520px at 0% 0%, rgba(139, 133, 240, 0.12), transparent 72%),
+    radial-gradient(680px 480px at 100% 100%, rgba(94, 184, 212, 0.075), transparent 70%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  /* The wash sits on the flat fill rather than replacing it, so the page has a
+     plane while every surface above still composites over a known colour. */
+  background: var(--page-wash), var(--bg);
+  background-attachment: fixed;
+  color: var(--fg);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+}
+
+code, pre, .mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-feature-settings: "zero";
+}
+
+/* Keyboard users need to see where they are; the reset removed the default. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  /* No radius here. Setting one squared off round things and rounded square
+     ones — the browser follows the element's own border-radius when we do not
+     override it, which is what makes the ring look drawn for that component
+     rather than dropped on top of it. */
+}
+
+/* Everything above collapses to nothing for anybody who has asked for that.
+   Not "shorter": a reduced-motion preference is a statement about vestibular
+   comfort, and a fast animation is still an animation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  /* Geometry deliberately identical to the MUI <Card> styling in theme.ts and
+     on /agents. Two rendering systems are in play during the migration, and a
+     Tailwind .card sitting beside a MUI Card in the same grid must not be a
+     visibly different object. Change one, change both. */
+  .card {
+    @apply border border-border bg-surface;
+    /* Tighter than a consumer app's. A record has corners. */
+    border-radius: 8px;
+    /* No shadow. A static card is a region of the page, not an object floating
+       above it — and when every card is elevated, elevation says nothing. It is
+       reserved below for the things that genuinely sit on top: a menu, a
+       dialog, a card that is about to be clicked. */
+    box-shadow: none;
+    transition:
+      box-shadow var(--dur-base) var(--ease-out),
+      border-color var(--dur-base) var(--ease-out),
+      transform var(--dur-base) var(--ease-out);
+  }
+  /* Only what is clickable lifts, and now that nothing else does, the lift
+     actually reads as an affordance rather than as decoration. */
+  a.card:hover,
+  button.card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* No hover rule here on purpose. .card is used for static containers (the
+     agent form, config panels) as much as for clickable list items, and a
+     container that lifts under the pointer promises an interaction that does
+     not exist. Interactive surfaces opt in — see Tile and the /agents card. */
+
+  /* Sits forward. For the one thing on a page that answers "is everything
+     okay?" — not for every card, or nothing stands out. */
+  .card-raised {
+    @apply rounded-2xl border border-border bg-surface;
+    box-shadow: var(--shadow-md);
+  }
+
+  /* Layout only. The domain hue is applied inline by the caller, because a
+     class name assembled at runtime never survives Tailwind's scanner. */
+  .chip {
+    @apply flex shrink-0 items-center justify-center;
+    border-radius: 11px;
+  }
+
+  /* The chat surface. The wash sits over the panel's own ground rather than
+     replacing it, so text keeps contrasting against a known colour. */
+  .surface-chat {
+    background: var(--chat-wash), var(--surface);
+  }
+
+  /* A reply card that lets the chat wash through instead of stamping an opaque
+     rectangle over it. Falls back to the solid surface where color-mix is
+     unsupported, so text is never left on a transparent ground. */
+  .card-reply {
+    @apply rounded-lg border border-border;
+    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(6px);
+  }
+
+  /* Matches the MuiButton styleOverrides in theme.ts, including the 1px press
+     shift — a Tailwind button next to a MUI one should feel the same, not just
+     look the same. */
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-1.5
+           font-medium disabled:cursor-not-allowed disabled:opacity-45;
+    font-size: var(--text-base);
+    border-radius: 7px;
+    padding: 7px 14px;
+    letter-spacing: var(--track-normal);
+    /* The press uses the spring; everything else uses the plain ease. A colour
+       overshooting and coming back reads as a rendering fault, where a surface
+       doing it reads as a button. */
+    transition:
+      transform var(--dur-instant) var(--ease-spring),
+      box-shadow var(--dur-fast) var(--ease-out),
+      filter var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px) scale(0.985); }
+
+  .btn-primary {
+    @apply btn;
+    background: var(--accent);
+    color: var(--accent-fg);
+    /* Flat. The one saturated element on the page does not also need to float
+       — it is already the most prominent thing on screen by colour alone. */
+    box-shadow: none;
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.14); }
+
+  .btn-secondary {
+    @apply btn border bg-surface text-fg;
+    border-color: var(--border-strong);
+  }
+  .btn-secondary:hover:not(:disabled) { background: var(--raised); }
+
+  .btn-ghost {
+    @apply btn border border-transparent bg-transparent;
+    color: var(--muted);
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--raised); color: var(--fg); }
+
+  .btn-danger {
+    @apply btn border bg-transparent;
+    border-color: var(--danger); color: var(--danger);
+  }
+  .btn-danger:hover:not(:disabled) { background: var(--danger-soft); }
+
+  /* Inline controls on a card row. The same vocabulary as the full-size
+     buttons — primary starts, secondary holds, danger destroys — at a size
+     that sits inside a list without shouting. Defined after the variants so
+     the size wins at equal specificity. */
+  .btn-sm {
+    font-size: var(--text-sm);
+    padding: 3px 10px;
+    border-radius: 6px;
+  }
+
+  /* 10px radius, matching .btn and the MuiButton override — a field and the
+     button that submits it sit next to each other constantly, and different
+     corner radii on the two is the most visible inconsistency on a form.
+     The resting border is the softer --border: every input on a dense settings
+     page drawn in --border-strong turned the form into a grid of boxes. Focus
+     is where the emphasis belongs, so the ring got wider instead. */
+  .input {
+    @apply w-full border bg-surface text-fg outline-none placeholder:text-muted;
+    font-size: var(--text-base);
+    border-radius: 7px;
+    padding: 9px 12px;
+    border-color: var(--border);
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      box-shadow var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out);
+  }
+  .input:hover:not(:focus):not(:disabled) {
+    border-color: var(--border-strong);
+  }
+  .input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3.5px var(--accent-soft);
+  }
+  .input:disabled {
+    background: var(--raised);
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+  /* A field that is wrong says so on the field, not only in a message below
+     the form. Set aria-invalid from validation state and the border follows. */
+  .input[aria-invalid="true"],
+  .input-invalid {
+    border-color: var(--danger);
+  }
+  .input[aria-invalid="true"]:focus,
+  .input-invalid:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 3.5px var(--danger-soft);
+  }
+
+  /* Matches the Field label in ui.tsx, so a label above an input and a label
+     above a read-only value read as the same element rather than two. */
+  .label {
+    /* Semibold rather than medium: at micro size, uppercase and tracked out,
+       medium reads as grey noise above the field it names. */
+    @apply mb-1.5 block font-semibold uppercase;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: var(--text-micro);
+    letter-spacing: var(--track-wide);
+    color: var(--muted);
+  }
+  /* Required is a property of the field, marked where the eye already is. */
+  .label-required::after {
+    content: " *";
+    color: var(--danger);
+  }
+
+  /* Same geometry as the MUI <Chip> in StatusPill and CARD_CHIP: 20px tall,
+     4px radius, 6px of side padding.
+
+     The variants carry the full geometry, not just their colours. Fifty call
+     sites write `className="badge-warning"` on its own, and with colour-only
+     variants every one of them rendered as bare tinted text at whatever size
+     its parent happened to be — the same state name was a pill on one screen
+     and a smudge on the next. Grouping the base into the variants makes the
+     standalone spelling correct, and `badge badge-warning` still reads the
+     same because the later colour rule wins at equal specificity. */
+  .badge,
+  .badge-success,
+  .badge-warning,
+  .badge-danger,
+  .badge-info,
+  .badge-accent,
+  .badge-jade {
+    @apply inline-flex items-center gap-1 font-medium;
+    /* Mono, because a badge is nearly always a state name, a count or an
+       identifier — the things a record is made of. */
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: var(--text-xs);
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 3px;
+    letter-spacing: var(--track-normal);
+    background: var(--raised);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge-success { background: var(--success-soft); color: var(--success); }
+  .badge-warning { background: var(--warning-soft); color: var(--warning); }
+  .badge-danger  { background: var(--danger-soft);  color: var(--danger);  }
+  .badge-info    { background: var(--info-soft);    color: var(--info);    }
+  .badge-accent  { background: var(--accent-soft);  color: var(--accent);  }
+  /* Contained: this data never left the customer's boundary. */
+  .badge-jade {
+    background: var(--jade-soft);
+    color: var(--jade);
+    border: 1px solid var(--jade-border);
+  }
+
+  /* The scale, as classes. `.h-section` used to be set at body size, which
+     meant a section heading and the sentence under it were the same object
+     with different weights — the reader had to work out which was which
+     instead of seeing it. */
+  /* --- the scale, as utilities ---------------------------------------------
+     Sixty files were setting type with `text-[13px]` and friends — two hundred
+     and eighty-four literals against ten uses of the semantic classes, which
+     meant the design system described a product the product did not use, and
+     changing the typography changed nothing anybody could see.
+     
+     These are the same steps as the tokens, in the shape the screens were
+     already written in. The gain is not the half-pixel any one of them moves:
+     it is that the next typographic decision is one edit here rather than two
+     hundred and eighty-four across sixty files. */
+  .text-micro  { font-size: var(--text-micro); }
+  .text-xs2    { font-size: var(--text-xs); }
+  .text-sm2    { font-size: var(--text-sm); }
+  .text-base2  { font-size: var(--text-base); }
+  .text-md2    { font-size: var(--text-md); }
+  .text-lg2    { font-size: var(--text-lg); }
+
+  /* --- tables ---------------------------------------------------------------
+     Nine screens draw their own table markup, which meant nine slightly
+     different ideas about header weight, row separation and how numbers align.
+     One class, so a table of runs and a table of connectors are recognisably
+     the same object.
+
+     The two things that make a data table readable are both here: a header that
+     is quieter than the data rather than louder, and figures that line up. A
+     bold header competes with the numbers it labels; tabular figures are the
+     difference between a column and a ragged list. */
+  .table-data {
+    @apply w-full;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+  .table-data th {
+    @apply text-left font-medium;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: var(--text-micro);
+    letter-spacing: var(--track-wide);
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 12px 8px 0;
+    border-bottom: 1px solid var(--border-strong);
+    white-space: nowrap;
+  }
+  .table-data td {
+    padding: 9px 12px 9px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .table-data tbody tr:last-child td { border-bottom: 0; }
+  .table-data tbody tr {
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+  .table-data tbody tr:hover { background: var(--raised); }
+  /* Numbers, right-aligned and aligned with each other. */
+  .table-data .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "zero", "tnum";
+  }
+
+  /* --- waiting ---------------------------------------------------------------
+     A skeleton rather than the word "Loading…", which appears on thirty-five
+     screens. The difference is not decoration: a skeleton keeps the layout at
+     the size it will be, so content arriving does not shove the page — and it
+     says how much is coming, where a centred word says only that something is.
+
+     The shimmer is slow on purpose. A fast one draws the eye to the thing that
+     is not there yet, which is the opposite of what it is for. */
+  .skeleton {
+    border-radius: 8px;
+    background: linear-gradient(
+      90deg,
+      var(--raised) 0%,
+      color-mix(in srgb, var(--raised) 55%, var(--surface)) 40%,
+      var(--raised) 80%
+    );
+    background-size: 220% 100%;
+    animation: skeleton-sweep 1.9s var(--ease-in-out) infinite;
+  }
+  @keyframes skeleton-sweep {
+    from { background-position: 140% 0; }
+    to   { background-position: -40% 0; }
+  }
+
+  /* --- arrival ---------------------------------------------------------------
+     Content settling into place rather than appearing. Six pixels and a fade,
+     once — enough that a page reads as assembled rather than snapped into
+     existence, and short enough that nobody waits for it. */
+  .arrive {
+    animation: arrive var(--dur-base) var(--ease-out) both;
+  }
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  /* Headings are the display face. This is where the product stops looking
+     like every other dashboard. */
+  .h-page {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: var(--text-3xl);
+    font-weight: 600;
+    letter-spacing: var(--track-tight);
+    line-height: 1.12;
+  }
+  /* The section name, set small above the page title. It repeats the top bar
+     on purpose: the crumb up there orients while scrolling, the eyebrow here
+     is part of the page's own letterhead. */
+  .eyebrow {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: var(--text-micro);
+    font-weight: 600;
+    letter-spacing: var(--track-wide);
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .h-section {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    letter-spacing: var(--track-snug);
+    line-height: 1.3;
+  }
+  /* Card titles and lead paragraphs — the step that was missing between a
+     section heading and body text. */
+  .h-card {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: var(--text-md);
+    font-weight: 550;
+    letter-spacing: var(--track-normal);
+    line-height: 1.35;
+  }
+  /* The one number on a screen that answers the question somebody came with. */
+  .h-figure {
+    font-family: var(--font-display), var(--font-sans), sans-serif;
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    letter-spacing: var(--track-tight);
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Line height matters more than size for a description that wraps. */
+  /* Prose stays in the sans face. Mono is for the things that line up — a
+     sentence explaining a setting is not one of them, and setting it in mono
+     would be the identity applied past the point where it helps. */
+  .subtle {
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  /* Digits that line up in a column. Wherever a number sits above or below
+     another number, this is the difference between a table and a list. */
+  .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "zero", "tnum"; }
+
+  /* --- sidebar navigation ----------------------------------------------------
+     Drawn entirely in the sidebar-* tokens, because the sidebar is ink in both
+     themes. Active state carries weight and a rail at the sidebar's edge, not
+     just a colour change — the difference between "highlighted" and "you are
+     here". */
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: var(--text-base);
+    color: var(--sidebar-muted);
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+  .nav-item:hover {
+    background: var(--sidebar-raised);
+    color: var(--sidebar-fg);
+  }
+  .nav-item:focus-visible {
+    outline: 2px solid var(--sidebar-accent);
+    outline-offset: -2px;
+  }
+  .nav-item[data-active] {
+    background: var(--sidebar-active);
+    color: var(--sidebar-fg);
+    font-weight: 600;
+  }
+  /* The rail: bleeds to the sidebar's left edge (the aside has 12px gutters),
+     so the active page is marked on the frame itself, not only on the row. */
+  .nav-item[data-active]::before {
+    content: "";
+    position: absolute;
+    left: -12px;
+    top: 5px;
+    bottom: 5px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--sidebar-accent);
+  }
+  .nav-item[data-collapsed] {
+    justify-content: center;
+    padding: 8px 0;
+  }
+
+  /* A control that sits on the ink surface — the workspace switcher. */
+  .sidebar-btn {
+    border: 1px solid var(--sidebar-border);
+    background: transparent;
+    color: var(--sidebar-fg);
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
+  }
+  .sidebar-btn:hover {
+    background: var(--sidebar-raised);
+  }
+
+  /* Same geometry and hover as MuiMenuItem: a list row and a menu row are the
+     same gesture, and on this app they often sit on the same screen. */
+  .row {
+    @apply flex items-center gap-3 px-3;
+    border-radius: 10px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .row:hover { background: var(--raised); }
+}
+
+.scroll-x { overflow-x: auto; max-width: 100%; }
+
+/* A long table scrolls inside its own frame with the header held in place —
+   scrolling a hundred rows should not cost you the column names. Bounded
+   height is what makes the sticky header possible: the table scrolls here,
+   not with the page. */
+.table-viewport {
+  overflow: auto;
+  max-height: 65vh;
+  max-width: 100%;
+  /* A grid is one object: framed, with its header as a band. */
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.table-viewport .table-data thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.table-viewport .table-data td {
+  padding: 10px 12px;
+  vertical-align: middle;
+}
+/* Faint bands help the eye along a wide row; hover says which row a click lands on. */
+.table-viewport .table-data tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--raised) 40%, transparent);
+}
+.table-viewport .table-data tbody tr:hover {
+  background: var(--accent-soft);
+}
+/* The grid and its pager read as one block. */
+.table-viewport + nav[aria-label^="Pages"] {
+  margin-top: 8px;
+}
+
+/* A scrolling transcript panel.
+ *
+ * The scrollbar is drawn thin and in theme tokens rather than left to the
+ * platform default, which on Windows lands a wide light-grey bar down the side
+ * of a dark chat surface. `overscroll-behavior: contain` stops a flick past the
+ * end of the transcript from scrolling the page behind it — the pane is a
+ * bounded surface, so its scroll should end at its own edge.
+ */
+.scroll-pane {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.scroll-pane::-webkit-scrollbar { width: 8px; }
+.scroll-pane::-webkit-scrollbar-track { background: transparent; }
+.scroll-pane::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+.scroll-pane::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* --- Entrance motion -------------------------------------------------------
+ *
+ * Used on the sign-in screen, which is the first thing anyone sees and was
+ * appearing as a finished static page with no sense of assembly.
+ *
+ * Small distances and short durations on purpose: motion here is meant to draw
+ * the eye down the page in order, not to be noticed as an effect. Anything that
+ * reads as "an animation" on a login form is in the way of the one thing the
+ * person came to do.
+ *
+ * Everything is opacity and transform only, so it runs on the compositor and
+ * cannot cause layout thrash while the form is being typed into.
+ */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.animate-rise {
+  animation: rise 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade {
+  animation: fade 700ms ease both;
+}
+
+/* Stagger, so the panel reads top to bottom rather than arriving at once. */
+.delay-1 { animation-delay: 120ms; }
+.delay-2 { animation-delay: 280ms; }
+.delay-3 { animation-delay: 440ms; }
+.delay-4 { animation-delay: 600ms; }
+
+/* Ambient motion behind the promise panel.
+ *
+ * Two fields moving on different paths and periods, so they cross and separate
+ * instead of sliding together. The first attempt was one layer travelling 2% at
+ * half opacity over a white surface, which was invisible in practice: motion
+ * nobody perceives is the same as no motion, and costs the same to run.
+ *
+ * Periods are deliberately coprime (19s and 23s) so the pair does not return to
+ * the same arrangement on a short cycle and start reading as a loop. */
+@keyframes drift-a {
+  0%   { transform: translate3d(-6%, -4%, 0) scale(1.05); }
+  50%  { transform: translate3d(8%, 6%, 0) scale(1.22); }
+  100% { transform: translate3d(-6%, -4%, 0) scale(1.05); }
+}
+
+@keyframes drift-b {
+  0%   { transform: translate3d(6%, 5%, 0) scale(1.15); }
+  50%  { transform: translate3d(-7%, -6%, 0) scale(1); }
+  100% { transform: translate3d(6%, 5%, 0) scale(1.15); }
+}
+
+.animate-drift-a {
+  animation: drift-a 19s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-drift-b {
+  animation: drift-b 23s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* A slow breath on the assurance line — the one claim the product is sold on,
+   so it keeps a little life after the entrance has finished. */
+@keyframes breathe {
+  0%, 100% { opacity: 0.72; }
+  50%      { opacity: 1; }
+}
+
+.animate-breathe {
+  animation: breathe 4.5s ease-in-out infinite;
+}
+
+/* Motion is decoration here, so it is removed entirely rather than shortened
+   for anyone who has asked their system for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-fade,
+  .animate-breathe,
+  .animate-drift-a,
+  .animate-drift-b {
+    animation: none;
+  }
+}
+
+/* --- The agent diagram on the sign-in panel --------------------------------
+ *
+ * Three motions doing three different jobs: the ring turns to show the boundary
+ * is live, the connectors flow to show work leaving and returning, and the
+ * nodes pulse in sequence so attention travels round the diagram instead of
+ * everything blinking at once.
+ *
+ * Long periods deliberately. This sits behind a form someone is typing into,
+ * and motion in peripheral vision is far more distracting than motion you are
+ * looking at directly.
+ */
+@keyframes orbit-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orbit-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.14; }
+  50%      { transform: scale(1.35); opacity: 0.05; }
+}
+
+/* Negative offset, so the dashes travel outward from the agent. */
+@keyframes orbit-flow {
+  to { stroke-dashoffset: -22; }
+}
+
+@keyframes orbit-node {
+  0%, 100% { transform: scale(1); opacity: 0.16; }
+  45%      { transform: scale(1.9); opacity: 0.05; }
+}
+
+.orbit-ring  { animation: orbit-spin 44s linear infinite; }
+.orbit-pulse { animation: orbit-pulse 3.6s ease-in-out infinite; }
+.orbit-flow  { animation: orbit-flow 1.5s linear infinite; }
+.orbit-node  { animation: orbit-node 3.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring,
+  .orbit-pulse,
+  .orbit-flow,
+  .orbit-node {
+    animation: none;
+  }
+}
+
+/* Smart Dispatch map: always-on labels, kept small so they do not bury the map. */
+.leaflet-tooltip.fs-map-label {
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* ---- formatted agent answers (components/Markdown.tsx) ---- */
+.md-answer .md-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
+  padding: 0.05em 0.35em;
+  border-radius: 4px;
+  background: var(--raised);
+}
+.md-answer .md-pre {
+  background: var(--raised);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: pre;
+}
+.md-answer .md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md-answer .md-table-wrap {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.md-answer .md-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
+  font-weight: 600;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.md-answer .md-table td {
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.md-answer .md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.md-answer .md-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--raised) 45%, transparent);
+}
+.md-answer .md-table tbody tr:hover td {
+  background: var(--accent-soft);
+}
+.md-answer .md-file {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.md-answer .md-file:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ---- Tasks and Pipelines cards, watchlist (components/Watchlist.tsx) ---- */
+.watch-star {
+  color: var(--muted);
+}
+.watch-star:hover {
+  color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  transform: scale(1.06);
+}
+.watch-star[data-on] {
+  color: #f59e0b;
+}
+.lift-card {
+  position: relative;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 14px;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.lift-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 10px 28px -14px color-mix(in srgb, var(--accent) 45%, transparent),
+    0 2px 6px -2px rgba(0, 0, 0, 0.06);
+}
+.lift-card .card-accent {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  border-radius: 14px 14px 0 0;
+  opacity: 0.85;
+}
+.watch-card {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--hue) 9%, var(--surface)) 0%, var(--surface) 55%);
+}
+.stat-tile {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 14px;
+}
+.filter-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
+  transition: all 120ms ease;
+}
+.filter-chip:hover {
+  color: var(--fg);
+  border-color: var(--border-strong);
+}
+.filter-chip[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: var(--accent-soft);
+}
+.open-chat {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 10px;
+  font-weight: 500;
+  transition: background 120ms ease, color 120ms ease;
+}
+.open-chat:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* ---- dashboard charts (components/charts.tsx) — validated palette: blue/orange categorical,
+   critical red for failures (blue↔red passes CVD; green↔red does not), neutral for in-progress ---- */
+:root {
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-fail: #d03b3b;
+  --viz-other: #c3c2b7;
+  --viz-grid: #e7e5df;
+  --viz-axis: #c3c2b7;
+  --viz-good-text: #006300;
+}
+:root:not([data-theme="light"]) {
+  @media (prefers-color-scheme: dark) {
+    --viz-1: #3987e5;
+    --viz-2: #d95926;
+    --viz-other: #4a4945;
+    --viz-grid: #26282b;
+    --viz-axis: #383835;
+    --viz-good-text: #0ca30c;
+  }
+}
+:root[data-theme="dark"] {
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-other: #4a4945;
+  --viz-grid: #26282b;
+  --viz-axis: #383835;
+  --viz-good-text: #0ca30c;
+}
+.viz-tooltip {
+  pointer-events: none;
+  position: absolute;
+  z-index: 5;
+  min-width: 140px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+.viz-card {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 14px;
+}
+.viz-refetching {
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px;
+  background: var(--surface);
+}
+.seg button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.seg button:hover {
+  color: var(--fg);
+  background: var(--raised);
+}
+.seg button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--raised);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ---- follow-up questions under an answer (components/Console.tsx) ---- */
+.follow-up {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
+  transition: all 120ms ease;
+}
+.follow-up:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* ------------------------------------------------------------------ controls
+   The browser's own select and date widgets, dressed like the rest of the
+   form. The elements stay native (keyboard, screen readers, mobile pickers
+   all keep working); only their face changes. */
+select.input:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238c95af' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+}
+select.input:not([multiple]):not([size]):hover {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231c3f8f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+}
+select.input option {
+  color: var(--fg);
+  background: var(--surface);
+}
+input[type="time"].input,
+input[type="datetime-local"].input,
+input[type="date"].input {
+  font-variant-numeric: tabular-nums;
+}
+input[type="time"].input::-webkit-calendar-picker-indicator,
+input[type="datetime-local"].input::-webkit-calendar-picker-indicator,
+input[type="date"].input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.55;
+}
+input[type="time"].input:hover::-webkit-calendar-picker-indicator,
+input[type="date"].input:hover::-webkit-calendar-picker-indicator {
+  opacity: 0.9;
+}
+:root[data-theme="dark"] input.input::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) input.input::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+  }
+}
+
+/* DateField (components/DateField.tsx): the native input sits inside,
+   invisible, so the calendar opens from the field and focus lands on it. */
+.date-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 150px;
+  padding: 0 10px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.date-field-sm {
+  height: 30px;
+  min-width: 132px;
+  font-size: var(--text-sm);
+  padding: 0 8px;
+}
+.date-field:hover {
+  border-color: var(--border-strong);
+}
+.date-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3.5px var(--accent-soft);
+}
+.date-field[data-empty] .date-field-text {
+  color: var(--muted);
+}
+.date-field-icon {
+  color: var(--muted);
+  flex: none;
+}
+.date-field-text {
+  flex: 1;
+  white-space: nowrap;
+}
+.date-field-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+.date-field-clear:hover {
+  background: var(--raised);
+  color: var(--fg);
+}
+.date-field-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
