@@ -75,10 +75,12 @@ class FeatureIn(BaseModel):
 
 @router.put("/features/{key}", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
 async def set_feature(key: str, body: FeatureIn, db: DbSession, officer: CurrentOfficer) -> dict[str, bool]:
+    if key not in integrations.FEATURES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown module.")
     try:
         await integrations.set_feature(db, officer, key, body.enabled)
     except ValueError as e:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
     return {"enabled": body.enabled}
 
 

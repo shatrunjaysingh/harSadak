@@ -68,6 +68,8 @@ class Detection(Base):
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     #: Where this frame was taken, frozen on arrival (services/location.py).
     location: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    #: Where the frame's time came from and how far that clock was from standard time.
+    clock: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     case: Mapped[Case] = relationship(back_populates="detections")

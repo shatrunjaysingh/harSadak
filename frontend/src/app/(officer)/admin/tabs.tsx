@@ -67,7 +67,8 @@ export function OfficersTab() {
             {list.data?.map((o) => (
               <OfficerLine key={o.id} o={o} me={o.id === officer.id} writer={writer} roles={roles.data ?? []} areas={allAreas}
                 onChange={(body) => act(() => adminApi.updateOfficer(o.id, body))}
-                onReset={() => act(async () => setSecret((await adminApi.resetPassword(o.id)).temporary_password))} />
+                onReset={() => act(async () => setSecret((await adminApi.resetPassword(o.id)).temporary_password))}
+                onResetTwoStep={() => act(async () => { await adminApi.resetTwoStep(o.id); })} />
             ))}
           </tbody>
         </table>
@@ -84,9 +85,9 @@ export function OfficersTab() {
   );
 }
 
-function OfficerLine({ o, me, writer, roles, areas, onChange, onReset }: {
+function OfficerLine({ o, me, writer, roles, areas, onChange, onReset, onResetTwoStep }: {
   o: OfficerRow; me: boolean; writer: boolean; roles: RoleRow[]; areas: { path: string; name: string }[];
-  onChange: (b: Record<string, unknown>) => void; onReset: () => void;
+  onChange: (b: Record<string, unknown>) => void; onReset: () => void; onResetTwoStep: () => void;
 }) {
   const editable = writer && !me;
   return (
@@ -110,11 +111,13 @@ function OfficerLine({ o, me, writer, roles, areas, onChange, onReset }: {
       <td className="px-4 py-2.5 text-muted">{o.last_login_at ? when(o.last_login_at) : "Never"}</td>
       <td className="px-4 py-2.5">
         {!o.active ? <span className="badge">Deactivated</span> : o.must_change_password ? <span className="badge-warning">Password not set</span> : <span className="badge-success">Active</span>}
+        {o.active && <span className={o.two_step ? "badge ml-1" : "badge-warning ml-1"} title="Two-step sign-in">{o.two_step ? "2-step on" : "No 2-step"}</span>}
       </td>
       <td className="whitespace-nowrap px-4 py-2.5 text-right">
         {editable && (
           <>
             <button className="btn-ghost" onClick={onReset} title="Reset password"><KeyRound size={14} /></button>
+            {o.two_step && <button className="btn-ghost" onClick={onResetTwoStep} title="Reset two-step sign-in (lost phone)">Reset 2-step</button>}
             <button className="btn-ghost" onClick={() => onChange({ active: !o.active })}>{o.active ? "Deactivate" : "Reactivate"}</button>
           </>
         )}

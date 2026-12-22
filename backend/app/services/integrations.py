@@ -97,6 +97,9 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
 ]}
 
 FEATURES: dict[str, tuple[str, str, bool]] = {
+    "two_step_sign_in": ("Two-step sign-in for every officer",
+                         "A code from an authenticator app after the password. Officers without it are asked to "
+                         "set it up before they can work. Switch on before real officers use the system.", False),
     "citizen_reports": ("Citizen reports", "The public page where people send photos and videos. Warnings only.", True),
     "patrol_plan": ("Random patrol plan", "Daily random posting of mobile cameras for supervisors.", True),
     "indicus_notices": ("Notices worded by Indicus",
@@ -261,6 +264,8 @@ async def feature_on(db: AsyncSession, key: str) -> bool:
 async def set_feature(db: AsyncSession, actor: Officer, key: str, enabled: bool) -> None:
     if key not in FEATURES:
         raise ValueError("Unknown module.")
+    if key == "two_step_sign_in" and enabled and not actor.totp_enabled:
+        raise ValueError("Set up your own two-step sign-in first (Your account), so you are not locked out.")
     row = await db.get(FeatureSetting, key) or FeatureSetting(key=key, enabled=enabled)
     row.enabled, row.updated_by_id = enabled, actor.id
     db.add(row)

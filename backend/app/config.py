@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     session_secret: str = "dev-only-change-me"
     session_hours: int = 10
     session_cookie: str = "session"
+    #: Signed out after this many minutes without any request (and the screen warns first).
+    idle_minutes: int = 15
+    #: Between the password and the two-step code: a short-lived cookie, nothing else.
+    two_step_cookie: str = "two_step"
+    two_step_minutes: int = 5
     #: Secure flag on the cookie: on behind HTTPS, off for local http.
     cookie_secure: bool = False
 

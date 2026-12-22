@@ -129,3 +129,15 @@ async def reset_password(db: AsyncSession, actor: Officer, target: Officer) -> s
                        detail={"username": target.username, "officer": actor.full_name})
     await db.commit()
     return temp
+
+
+async def reset_two_step(db: AsyncSession, actor: Officer, target: Officer) -> None:
+    """For an officer who lost their phone. They set it up again at their next sign-in."""
+    _check_can_manage(actor, target)
+    target.totp_enabled, target.totp_secret_encrypted, target.totp_pending_encrypted = False, None, None
+    target.recovery_codes, target.totp_last_step = None, None
+    target.session_version += 1
+    await audit.record(db, actor_type="officer", actor_id=str(actor.id), action="officer.two_step_reset",
+                       record_type="officer", record_id=str(target.id),
+                       detail={"username": target.username, "officer": actor.full_name})
+    await db.commit()

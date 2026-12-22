@@ -3,7 +3,7 @@
 import { BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Settings, Shuffle } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
 import { PRODUCT_NAME, ROLE_NAME, api, can, type Area, type Officer } from "@/lib/api";
 
@@ -41,7 +41,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
       .me()
       .then(async (o) => {
         setOfficer(o);
-        if (o.must_change_password) {
+        if (o.must_change_password || o.must_set_up_two_step) {
           if (path !== "/account") router.replace("/account");
           return;
         }
@@ -58,13 +58,14 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
     else sessionStorage.removeItem("area");
   }
 
-  async function signOut() {
+  async function signOut(idle = false) {
     await api.logout().catch(() => {});
     sessionStorage.clear();
-    router.replace("/login");
+    router.replace(idle ? `/login?why=idle&next=${encodeURIComponent(path)}` : "/login");
   }
 
   if (!officer) return <div className="min-h-screen" />;
+  const idleBanner = <IdleWatch onSignOut={() => signOut(true)} />;
 
   const own = areas.find((a) => a.path === officer.jurisdiction_path);
   const narrower = areas.filter((a) => a.path !== officer.jurisdiction_path);
@@ -105,7 +106,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav className="mt-4 flex flex-col gap-0.5 px-3">
-            {NAV.filter((n) => !officer.must_change_password && (can(officer, n.perm) || (n.perm === "officer:read" && can(officer, "integration:write")))).map(({ href, label, icon: Icon }) => {
+            {NAV.filter((n) => !officer.must_change_password && !officer.must_set_up_two_step && (can(officer, n.perm) || (n.perm === "officer:read" && can(officer, "integration:write")))).map(({ href, label, icon: Icon }) => {
               const on = path.startsWith(href);
               return (
                 <Link
@@ -129,13 +130,55 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             <Link href="/account" className="mt-3 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
               <KeyRound size={13} /> Password
             </Link>
-            <button onClick={signOut} className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
+            <button onClick={() => signOut()} className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
               <LogOut size={13} /> Sign out
             </button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 px-8 py-7">{children}</main>
+        <main className="min-w-0 flex-1 px-8 py-7">{children}
+            {idleBanner}</main>
       </div>
     </OfficerContext.Provider>
+  );
+}
+
+
+/**
+ * Signs out a screen nobody is using. The server also ends a session after the same
+ * time without requests; this warns a minute before, so work in progress is not lost.
+ */
+function IdleWatch({ onSignOut }: { onSignOut: () => void }) {
+  const [minutes, setMinutes] = useState(15);
+  const [left, setLeft] = useState<number | null>(null);
+  const out = useRef(onSignOut);
+  out.current = onSignOut;
+  useEffect(() => {
+    api.authConfig().then((c) => setMinutes(c.idle_minutes), () => {});
+  }, []);
+  useEffect(() => {
+    let last = Date.now();
+    let lastPing = Date.now();
+    const touch = () => {
+      last = Date.now();
+      setLeft(null);
+      // Activity on a page that makes no requests (reading evidence) still keeps the session alive.
+      if (Date.now() - lastPing > 4 * 60_000) { lastPing = Date.now(); api.me().catch(() => {}); }
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const t = setInterval(() => {
+      const remaining = minutes * 60 - (Date.now() - last) / 1000;
+      if (remaining <= 0) out.current();
+      else setLeft(remaining <= 60 ? Math.ceil(remaining) : null);
+    }, 1000);
+    return () => { clearInterval(t); events.forEach((e) => window.removeEventListener(e, touch)); };
+  }, [minutes]);
+  if (left == null) return null;
+  return (
+    <div role="alertdialog" aria-live="assertive" className="card fixed bottom-6 left-1/2 z-50 -translate-x-1/2 p-4 shadow-lg" style={{ borderColor: "var(--warning)" }}>
+      <p className="font-medium">You will be signed out in {left} seconds</p>
+      <p className="text-sm2 text-muted">The screen has not been used for a while. Unsaved work on this page would be lost.</p>
+      <button className="btn-primary mt-2" onClick={() => api.me().catch(() => {})}>Stay signed in</button>
+    </div>
   );
 }

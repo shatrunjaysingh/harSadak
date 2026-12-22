@@ -24,7 +24,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       message = typeof body.detail === "string" ? body.detail : message;
     } catch {}
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/") && !path.startsWith("/public/")) {
-      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}${message.includes("without use") ? "&why=idle" : ""}`;
     }
     throw new ApiError(res.status, message);
   }
@@ -41,6 +41,10 @@ export type Officer = {
   jurisdiction_path: string;
   permissions: string[];
   must_change_password: boolean;
+  two_step: boolean;
+  two_step_required: boolean;
+  must_set_up_two_step: boolean;
+  recovery_codes_left: number;
 };
 
 export type CaseSummary = {
@@ -163,9 +167,16 @@ export type Results = {
 };
 
 export const api = {
-  authConfig: () => call<{ product_name: string; demo_mode: boolean }>("/auth/config"),
+  authConfig: () => call<{ product_name: string; demo_mode: boolean; idle_minutes: number }>("/auth/config"),
   login: (username: string, password: string) =>
-    call<Officer>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    call<Officer | { two_step: true }>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  twoStep: (code: string) => call<Officer>("/auth/two-step", { method: "POST", body: JSON.stringify({ code }) }),
+  twoStepSetup: () => call<{ secret: string; uri: string; qr_svg: string }>("/auth/two-step/setup", { method: "POST" }),
+  twoStepEnable: (code: string) =>
+    call<{ recovery_codes: string[]; officer: Officer }>("/auth/two-step/enable", { method: "POST", body: JSON.stringify({ code }) }),
+  newRecoveryCodes: (code: string) =>
+    call<{ recovery_codes: string[] }>("/auth/two-step/recovery-codes", { method: "POST", body: JSON.stringify({ code }) }),
+  twoStepDisable: (password: string) => call<Officer>("/auth/two-step/disable", { method: "POST", body: JSON.stringify({ password }) }),
   logout: () => call<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   me: () => call<Officer>("/auth/me"),
   changePassword: (current: string, next: string) =>
@@ -321,6 +332,7 @@ export type OfficerRow = {
   jurisdiction_path: string;
   active: boolean;
   must_change_password: boolean;
+  two_step: boolean;
   last_login_at: string | null;
   created_at: string;
 };
@@ -382,6 +394,7 @@ export const adminApi = {
     call<OfficerRow & { temporary_password: string }>("/officers", { method: "POST", body: JSON.stringify(body) }),
   updateOfficer: (id: string, body: Record<string, unknown>) =>
     call<OfficerRow>(`/officers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resetTwoStep: (id: string) => call<{ ok: boolean }>(`/officers/${id}/reset-two-step`, { method: "POST" }),
   resetPassword: (id: string) => call<{ temporary_password: string }>(`/officers/${id}/reset-password`, { method: "POST" }),
   integrations: () => call<IntegrationRow[]>("/settings/integrations"),
   saveIntegration: (key: string, body: { mode: string; config: Record<string, string>; secret?: string }) =>

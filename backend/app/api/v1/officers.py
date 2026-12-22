@@ -19,7 +19,7 @@ write = Depends(require(Permission.OFFICER_WRITE))
 def out(o: Officer) -> dict[str, Any]:
     return {"id": str(o.id), "username": o.username, "full_name": o.full_name, "designation": o.designation,
             "badge_no": o.badge_no, "role": o.role, "jurisdiction_path": o.jurisdiction_path, "active": o.active,
-            "must_change_password": o.must_change_password,
+            "must_change_password": o.must_change_password, "two_step": o.totp_enabled,
             "last_login_at": o.last_login_at.isoformat() if o.last_login_at else None,
             "created_at": o.created_at.isoformat()}
 
@@ -83,6 +83,16 @@ async def update(officer_id: uuid.UUID, body: OfficerPatch, db: DbSession, offic
     async def go():
         target = await officers.get(db, officer, officer_id)
         return out(await officers.update(db, officer, target, **body.model_dump(exclude_none=True)))
+    return await go()
+
+
+@router.post("/{officer_id}/reset-two-step", dependencies=[write])
+async def reset_two_step(officer_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    @_errors
+    async def go():
+        target = await officers.get(db, officer, officer_id)
+        await officers.reset_two_step(db, officer, target)
+        return {"ok": True}
     return await go()
 
 

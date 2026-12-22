@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { api } from "@/lib/api";
+import { api, type Officer } from "@/lib/api";
 
 export default function AccountPage() {
   const { officer } = useOfficer();
@@ -24,9 +24,25 @@ export default function AccountPage() {
     }
   }
 
+  if (officer.must_set_up_two_step && !officer.must_change_password) {
+    return (
+      <div className="animate-fade max-w-md">
+        <h1 className="h-page">Set up two-step sign-in</h1>
+        <p className="subtle mt-1">Your department asks for a code from your phone at every sign-in. Set it up once; it takes two minutes.</p>
+        <TwoStep officer={officer} />
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade max-w-md">
-      <h1 className="h-page">{officer.must_change_password ? "Choose your password" : "Password"}</h1>
+      {!officer.must_change_password && (
+        <>
+          <h1 className="h-page">Two-step sign-in</h1>
+          <TwoStep officer={officer} />
+        </>
+      )}
+      <h1 className={`h-page ${officer.must_change_password ? "" : "mt-10"}`}>{officer.must_change_password ? "Choose your password" : "Password"}</h1>
       <p className="subtle mt-1">
         {officer.must_change_password
           ? "Your account was set up with a temporary password. Choose your own before you start."
@@ -42,6 +58,77 @@ export default function AccountPage() {
         {msg && <p className={`text-sm2 ${msg.ok ? "" : "text-danger"}`} role="alert" style={msg.ok ? { color: "var(--jade)" } : undefined}>{msg.text}</p>}
         <button className="btn-primary w-full">Change password</button>
       </form>
+    </div>
+  );
+}
+
+/** Authenticator app codes after the password, with one-time recovery codes. */
+function TwoStep({ officer }: { officer: Officer }) {
+  const [setup, setSetup] = useState<{ secret: string; qr_svg: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(fn: () => Promise<void>) {
+    setError(null);
+    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong."); }
+  }
+
+  if (codes) {
+    return (
+      <div className="card mt-4 p-4">
+        <div className="font-medium">Your recovery codes</div>
+        <p className="mt-1 text-sm2 text-muted">Each works once, if your phone is lost. Write them down or print them, and keep them away from the phone. They are not shown again.</p>
+        <div className="mono mt-3 grid grid-cols-2 gap-1.5 text-base2">{codes.map((c) => <span key={c}>{c}</span>)}</div>
+        <div className="mt-4 flex gap-2">
+          <button className="btn-secondary" onClick={() => window.print()}>Print</button>
+          <button className="btn-primary" onClick={() => { window.location.href = officer.must_set_up_two_step ? "/cases" : "/account"; }}>I have kept them</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (officer.two_step) {
+    return (
+      <div className="card mt-4 space-y-3 p-4">
+        <p className="text-sm2"><span className="badge-success">On</span> A code from your authenticator app is asked after your password. Recovery codes left: <b>{officer.recovery_codes_left}</b>.</p>
+        <div className="flex gap-2">
+          <input className="input mono w-40" inputMode="numeric" placeholder="Code from the app" value={code} onChange={(e) => setCode(e.target.value)} />
+          <button className="btn-secondary" disabled={code.length < 6} onClick={() => run(async () => setCodes((await api.newRecoveryCodes(code)).recovery_codes))}>New recovery codes</button>
+        </div>
+        {!officer.two_step_required && (
+          <div className="flex gap-2">
+            <input className="input w-40" type="password" autoComplete="current-password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <button className="btn-ghost text-danger" disabled={!password} onClick={() => run(async () => { await api.twoStepDisable(password); window.location.reload(); })}>Switch off</button>
+          </div>
+        )}
+        {error && <p className="text-danger text-sm2" role="alert">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="card mt-4 space-y-3 p-4">
+      {!setup ? (
+        <>
+          <p className="text-sm2">After your password, you will type a 6-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or similar). A stolen password alone then cannot open your account.</p>
+          <button className="btn-primary" onClick={() => run(async () => setSetup(await api.twoStepSetup()))}>Set up</button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm2"><b>1.</b> In the authenticator app, add an account and scan this code.</p>
+          {/* The QR is drawn by our server from the secret; nothing goes to an outside service. */}
+          <div className="w-48 rounded bg-white p-2 [&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: setup.qr_svg }} />
+          <p className="text-xs2 text-muted">Cannot scan? Type this key in the app: <span className="mono select-all">{setup.secret}</span></p>
+          <p className="text-sm2"><b>2.</b> Type the 6-digit code the app now shows.</p>
+          <div className="flex gap-2">
+            <input className="input mono w-40 tracking-[0.2em]" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={6} autoFocus />
+            <button className="btn-primary" disabled={code.length !== 6} onClick={() => run(async () => setCodes((await api.twoStepEnable(code)).recovery_codes))}>Switch on</button>
+          </div>
+        </>
+      )}
+      {error && <p className="text-danger text-sm2" role="alert">{error}</p>}
     </div>
   );
 }

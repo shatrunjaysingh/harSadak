@@ -3,7 +3,7 @@ from typing import Any
 
 import uuid
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, Uuid
+from sqlalchemy import JSON, BigInteger, DateTime, Float, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, utcnow
@@ -36,4 +36,24 @@ class Camera(Base):
     device_approval_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: Lanes for wrong-side checks, in image pixels: [{"polygon": [[x, y], …], "direction": [dx, dy]}]
     lanes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    #: The latest heartbeat from the camera software: backlog, clock offset, errors.
+    health: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GpsFix(Base):
+    """A live GPS reading from a mobile camera's device (a phone in the patrol vehicle)."""
+
+    __tablename__ = "gps_fixes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed_kmh: Mapped[float | None] = mapped_column(Float, nullable=True)
+    heading_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sent_by: Mapped[str | None] = mapped_column(String(64), nullable=True)

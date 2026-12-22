@@ -23,18 +23,33 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState("");
+  const idle = params?.get("why") === "idle";
+
+  function go() {
+    // Only ever an in-app path: an absolute URL here would be an open redirect.
+    const next = params?.get("next");
+    router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/cases");
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.login(username.trim(), password);
-      // Only ever an in-app path: an absolute URL here would be an open redirect.
-      const next = params?.get("next");
-      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/cases");
+      if (needCode) {
+        await api.twoStep(code);
+        return go();
+      }
+      const r = await api.login(username.trim(), password);
+      setPassword("");
+      if ("two_step" in r && r.two_step === true) setNeedCode(true);
+      else go();
     } catch (err) {
       setPassword("");
+      setCode("");
+      if (needCode && err instanceof Error && err.message.startsWith("Sign in again")) setNeedCode(false);
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setBusy(false);
@@ -93,9 +108,18 @@ function LoginForm() {
           <div className="mb-8 lg:hidden">
             <Wordmark size={36} />
           </div>
-          <h2 className="h-page">Sign in</h2>
-          <p className="subtle mt-1">Welcome back, officer.</p>
+          <h2 className="h-page">{needCode ? "Enter your code" : "Sign in"}</h2>
+          <p className="subtle mt-1">{needCode ? "Open your authenticator app and type the 6-digit code for this system." : "Welcome back, officer."}</p>
+          {idle && !needCode && <p className="mt-3 rounded p-2 text-sm2" style={{ background: "var(--raised)" }}>You were signed out because the screen was not used for a while.</p>}
 
+          {needCode ? (
+            <div className="mt-6">
+              <label className="label" htmlFor="code">Code</label>
+              <input id="code" className="input mono text-lg tracking-[0.3em]" inputMode="numeric" autoComplete="one-time-code"
+                value={code} onChange={(e) => setCode(e.target.value)} maxLength={14} required autoFocus />
+              <p className="mt-2 text-xs2 text-muted">Lost your phone? Type one of your recovery codes instead, or ask your administrator to reset two-step sign-in.</p>
+            </div>
+          ) : (
           <div className="mt-6 space-y-4">
             <div>
               <label className="label" htmlFor="username">Username</label>
@@ -124,11 +148,12 @@ function LoginForm() {
               />
             </div>
           </div>
+          )}
 
           {error && <p className="mt-3 text-base2 text-danger" role="alert">{error}</p>}
 
-          <button className="btn-primary mt-5 w-full" disabled={busy || !username || !password}>
-            {busy ? "…" : "Sign in"}
+          <button className="btn-primary mt-5 w-full" disabled={busy || (needCode ? code.length < 6 : !username || !password)}>
+            {busy ? "…" : needCode ? "Continue" : "Sign in"}
           </button>
 
           <p className="mt-6 flex items-start gap-2 text-xs2 text-muted">
