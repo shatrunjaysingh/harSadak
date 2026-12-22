@@ -14,6 +14,7 @@
 | Vision | **Built by us**, as a separate service on its own GPU machine, with licences that allow selling it. |
 | First state | **Jharkhand**; pilot city Ranchi or Dhanbad. |
 | Code | **A new repository, `harsadak`**, not inside the Indicus repo. |
+| Voice and languages | **Sarvam AI** for speech and Indian languages, through Indicus. Camera vision stays on our fine-tuned open models. |
 | Citizen phone app | Citizens record a photo or video of a violation; HarSadak sends the owner a **warning, never a challan**. |
 
 ## What Phase 0 must prove
@@ -239,6 +240,27 @@ Two agents, set up by our team in a HarSadak workspace:
 | **Certificate drafter** | Evidence list with hashes, camera, officer | Draft BSA Section 63 certificate | The officer signs it; the draft is never final on its own. |
 
 Neither agent has tools that act on anything, so the auto-approve behaviour for API runs (`backend/app/services/runner.py:904`) does not affect Phase 0. **It must be fixed before Phase 1**, when the citizen helpline agent can send messages.
+
+## Sarvam AI: voice and Indian languages
+
+Sarvam’s models are language, speech and document models. They are **not** used for the cameras: finding and tracking riders, helmets and plates in video at 25 frames a second, with exact boxes as evidence, needs small detection models (YOLOX, PaddleOCR) fine-tuned on Jharkhand footage. “Our own model” means fine-tuning those open models, not building from scratch.
+
+Where Sarvam is used, connected through Indicus (which runs the helpline and messaging):
+
+| HarSadak need | Sarvam model | Notes |
+|---|---|---|
+| Citizen voice helpline: understand callers | **Saaras** (speech to text) | Sarvam’s docs list **Santali (`sat-IN`)** among supported languages, with Hindi and English. Khortha and Nagpuri are not separate codes; test how Hindi handles them. |
+| Helpline: speak replies | **Bulbul** (text to speech) | Reported to cover 11 Indian languages; **Santali voice not confirmed**. Fallback: pre-recorded Santali prompts. |
+| Notices and warnings in Hindi and Santali | Sarvam language / translation models | Only to fill and check **human-translated templates**; a native Santali speaker signs off every template. |
+| Second opinion on doubtful camera cases | Vision-language model on 2–3 key frames of a flagged case | Sarvam Vision is built for documents; **test it** against a general vision-language model before choosing. Never every frame, never in place of the officer. |
+
+**Cost (hosted API, published rates, December 2026, excluding GST; confirm before quoting):** speech to text about **₹0.49–0.50 per minute**; Sarvam voice agents **₹3.00–3.50 per minute**. Maharashtra’s 2-year Sarvam rollout across departments was approved at ₹11.26 crore, with a ₹3-per-minute usage fee in the pilot.
+
+**Data:** Maharashtra’s order says Sarvam runs on infrastructure entirely within India. That is hosted in India, not inside the state’s own data centre. Before the pilot, ask Sarvam for: an on-premise or state-data-centre option and its price, whether audio is kept or used for training (it must not be), and a data-processing agreement under DPDP.
+
+**Phase 0:** not needed for the camera demo. Add it in Phase 1 with the helpline. A short Santali test (10–20 recorded phrases from native speakers) is worth doing early, because Santali support is the strongest reason to choose Sarvam.
+
+Sources: [Sarvam speech-to-text docs](https://docs.sarvam.ai/api/getting-started/models/saaras), [Sarvam voice-agent pricing](https://docs.sarvam.ai/voice-agents/pricing), [YourStory on Maharashtra](https://yourstory.com/ai-story/maharashtra-approves-rs-11-26-crore-sarvam-ai-rollout), [AI Tech Connect on Sarvam’s models](https://aitechconnect.in/news/sarvam-multilingual-stack-vision-bulbul-asr).
 
 ### Indicus work needed (shared with the election apps)
 
