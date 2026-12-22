@@ -90,6 +90,9 @@ FEATURES: dict[str, tuple[str, str, bool]] = {
     "patrol_plan": ("Random patrol plan", "Daily random posting of mobile cameras for supervisors.", True),
     "indicus_notices": ("Notices worded by Indicus",
                         "Indicus writes owner messages; without it the standard wording is used.", True),
+    "photo_forensics": ("Forensic check of citizen photos",
+                        "Indicus Forensic AI looks for signs a photo was edited or AI-made, before an officer acts. "
+                        "No AI model is used, so it costs no model budget.", True),
     "ai_image_check": ("AI second look at each case",
                        "Indicus looks at the blurred, cropped frame: helmets, riders, plate. Advice to the officer "
                        "only. Helmet candidates it clears never reach the queue.", True),
@@ -165,6 +168,14 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
                 async with httpx.AsyncClient(timeout=8) as http:
                     r = await http.get(f"{url}/api/health")
                 ok, msg = r.status_code == 200, f"Indicus answered {r.status_code}."
+                if ok and await feature_on(db, "photo_forensics"):
+                    async with httpx.AsyncClient(timeout=8, headers={
+                            "Authorization": f"Bearer {secret(row)}",
+                            "X-Workspace-Id": row.config.get("workspace_id", "")}) as http:
+                        f = await http.get(f"{url}{settings.indicus_api_prefix}/forensics/detectors")
+                    if f.status_code != 200:
+                        ok, msg = False, (f"Indicus answered, but Forensic AI is not open to this key ({f.status_code}). "
+                                          "Turn on Forensic AI for the workspace, or switch the forensic check off.")
                 if ok and await feature_on(db, "ai_image_check"):
                     from app.services import image_check  # no model is called: this only defines the type
 

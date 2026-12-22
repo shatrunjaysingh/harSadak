@@ -381,3 +381,12 @@ The patrol plan is a daily random draw of sites, weighted by deaths (Queensland 
   - Cost is capped at the camera: `--helmet-candidates N` sends at most N two-wheelers a minute.
 - **Training later**, from officers' approve/reject decisions. It takes a few hours on rented cloud GPUs, paid by the hour, and only lowers the per-case model cost.
 - **No Indicus change needed.** In the Indicus workspace's document engine settings: choose the model, set a daily limit (the cost cap), and switch **keep files off** so frames are not stored in Indicus. Today the engine sends images only to Claude models; a Sarvam or other OpenAI-style model would need image support added to Indicus's model adapters.
+
+## Forensic check of citizen photos (22 Dec 2026)
+
+Each citizen photo goes to **Indicus Forensic AI** (`/forensics/check`). It runs plain detectors (metadata, AI generator marks, content credentials, re-compression) with no AI model, so it costs no model budget. The officer sees a verdict (clear, low, medium or high) and what was found, as a sign to weigh. There is a closing reason "Photo looks edited or AI-made".
+
+- The check needs the **original** upload, because editing traces are in the metadata that face blurring removes. The original goes to Indicus from memory after the report is saved and is never stored by HarSadak.
+- Only the verdict is kept. The file's own metadata (camera, software, GPS, times) is never stored, because it can identify the reporter.
+- **In the Indicus workspace:** turn Forensic AI on, and set retention so content is not kept. Otherwise Indicus stores the original, faces and location included.
+- Videos are not checked yet.

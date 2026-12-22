@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
@@ -19,7 +19,7 @@ from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
 from app.models import CitizenReport, Jurisdiction
-from app.services import face_blur, integrations, reports
+from app.services import face_blur, integrations, photo_forensics, reports
 
 public = APIRouter(prefix="/public", tags=["public"])
 router = APIRouter(prefix="/reports", tags=["reports"], dependencies=[Depends(require(Permission.REPORT_READ))])
@@ -72,7 +72,7 @@ class ReportMeta(BaseModel):
 
 
 @public.post("/reports", status_code=201)
-async def submit(request: Request, db: DbSession, meta: Annotated[str, Form()],
+async def submit(request: Request, db: DbSession, background: BackgroundTasks, meta: Annotated[str, Form()],
                  files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
     if not await integrations.feature_on(db, "citizen_reports"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Citizen reports are not open in this state.")
@@ -99,6 +99,8 @@ async def submit(request: Request, db: DbSession, meta: Annotated[str, Form()],
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     except ValueError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+    # The originals go to Forensic AI from memory after this response, and are not kept.
+    background.add_task(photo_forensics.check_in_background, rep.id, got)
     return {"reference": rep.reference, "key": key,
             "message": "Thank you. Keep the reference and key to check what happened."}
 
@@ -150,6 +152,7 @@ async def report_detail(report_id: uuid.UUID, db: DbSession, officer: CurrentOff
             "frames": [{"id": str(f.evidence.id), "sha256": f.evidence.sha256, "faces_blurred": f.faces_blurred}
                        for f in r.frames],
             "original_sha256": r.original_sha256, "vehicle": r.vehicle, "reason_code": r.reason_code,
+            "forensics": r.forensics,
             "decided_by": r.decided_by.full_name if r.decided_by else None,
             "decided_at": r.decided_at.isoformat() if r.decided_at else None,
             "warning": None if r.warning is None else {"number": r.warning.number, "text": r.warning.text,

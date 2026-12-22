@@ -8,6 +8,42 @@ import { useOfficer } from "@/components/OfficerShell";
 import { REPORT_STATUS, reportsApi, type ReportDetail } from "@/lib/api";
 import { when } from "@/lib/format";
 
+const LEVEL: Record<string, [string, string]> = {
+  clear: ["badge-success", "No signs of editing"],
+  low: ["badge", "Small signs: usually phone or app processing"],
+  medium: ["badge-warning", "Signs of editing"],
+  high: ["badge-danger", "Strong signs of editing or an AI-made image"],
+  unchecked: ["badge", "Could not be checked"],
+};
+
+/** Forensic AI's verdict on the original photos. A sign to weigh, never proof on its own. */
+function ForensicsCard({ f }: { f: ReportDetail["forensics"] }) {
+  if (!f) return <div className="card p-4 text-sm2"><div className="label">Photo check</div><span className="text-muted">Running…</span></div>;
+  if (f.status !== "done") {
+    const why = f.reason === "video" ? "Videos are not checked yet." : f.reason === "not_connected" ? "Forensic AI is not connected." : "The check failed for this report.";
+    return <div className="card p-4 text-sm2"><div className="label">Photo check</div><span className="text-muted">{why} Look closely at the frames yourself.</span></div>;
+  }
+  const [badge, text] = LEVEL[f.level ?? "unchecked"] ?? LEVEL.unchecked;
+  const found = (f.photos ?? []).flatMap((p, i) => p.found.map((x) => ({ ...x, photo: i + 1 })));
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="label">Photo check (Forensic AI)</div>
+        <span className={badge}>{text}</span>
+      </div>
+      {found.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-sm2">
+          {found.map((x, i) => <li key={i}>Photo {x.photo}: {x.title}</li>)}
+        </ul>
+      )}
+      <p className="mt-2 text-xs2 text-muted">
+        Checked on the original upload, which is not kept. Phones and WhatsApp also re-save photos, so treat this as a
+        sign to weigh. If you agree it looks edited, close the report with "Photo looks edited or AI-made".
+      </p>
+    </div>
+  );
+}
+
 export default function ReportPage() {
   const { id } = useParams<{ id: string }>();
   const { officer } = useOfficer();
@@ -62,6 +98,7 @@ export default function ReportPage() {
         </div>
 
         <div className="space-y-4">
+          <ForensicsCard f={r.forensics} />
           <div className="card p-4">
             <div className="label">Number plate</div>
             {open ? (

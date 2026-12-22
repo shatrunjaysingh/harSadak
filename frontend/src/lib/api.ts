@@ -162,6 +162,12 @@ export type ReportDetail = Omit<ReportSummary, "frames"> & {
   offence: { label: string; label_hi: string };
   frames: { id: string; sha256: string; faces_blurred: number }[];
   original_sha256: string[];
+  forensics: null | {
+    status: "done" | "failed" | "not_checked";
+    reason?: "video" | "not_connected";
+    level?: "clear" | "low" | "medium" | "high" | "unchecked";
+    photos?: { level: string; score: number | null; found: { title: string; severity: string }[] }[];
+  };
   vehicle: Record<string, string> | null;
   reason_code: string | null;
   decided_by: string | null;

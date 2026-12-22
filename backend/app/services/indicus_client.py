@@ -62,6 +62,12 @@ class IndicusClient:
         r.raise_for_status()
         return r.json()
 
+    async def forensic_check(self, filename: str, data: bytes, content_type: str) -> dict:
+        """Indicus Forensic AI: detectors only, no model is called."""
+        r = await self.http.post("/forensics/check", files={"file": (filename, data, content_type)}, timeout=60)
+        r.raise_for_status()
+        return r.json()
+
     async def save_doc_type(self, body: dict[str, Any]) -> None:
         r = await self.http.put(f"/doc-engine/types/{body['key']}", json=body)
         if r.status_code == 404:  # not there yet

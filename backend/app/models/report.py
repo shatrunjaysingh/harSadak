@@ -39,6 +39,8 @@ class CitizenReport(Base):
     owner_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Optional, for status messages only. Encrypted; never shown to officers.
     reporter_contact_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Forensic AI's verdict on the original photos (services/photo_forensics.py).
+    forensics: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("officers.id"), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

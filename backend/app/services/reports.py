@@ -28,6 +28,7 @@ NOT_ACTIONABLE = {
     "too_old": "Too long ago to act on",
     "duplicate": "Already reported",
     "poor_evidence": "Photo or video too unclear",
+    "looks_edited": "Photo looks edited or AI-made",
     "other": "Other",
 }
 
