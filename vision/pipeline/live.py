@@ -4,7 +4,8 @@ Live stream (a pole camera, an NVR channel, a vehicle camera on the network):
 
     uv run python -m pipeline.live --camera cameras/jsr-z1-01.json --stream "rtsp://USER:PASS@10.0.0.5:554/1"
 
-  records the stream in 10-minute pieces, each frame stamped with the moment it
+  records the stream in 10-minute pieces (copied as the camera sends it, sound dropped),
+  each frame stamped with the moment it
   arrived by this computer's clock (checked against the national time server), and
   processes each piece as soon as it is complete. If the stream drops it reconnects,
   waiting 2 s, then 4, 8 ... up to 60 s. Put the stream address in the CAMERA_STREAM
@@ -136,6 +137,80 @@ def _close(writer, times, spool: Path, name: str) -> None:
     (spool / f"{name}.part.mp4").rename(spool / f"{name}.mp4")
 
 
+def record_copy(source: str, spool: Path, segment_s: int, status: Status, pace: bool) -> None:
+    """The recorder used when ffmpeg is installed: copies the camera's own stream into
+    pieces without decoding or re-compressing it (a few % of one core, and the camera's
+    bitrate on disk: about 30 MB a minute at 4 Mbit/s), drops any sound (recording what
+    passers-by say is no part of the evidence), and stamps every frame with the moment it
+    arrived by this computer's clock. Each finished piece: NAME.mkv plus NAME.times."""
+    import shutil
+
+    ffmpeg = shutil.which("ffmpeg")
+    backoff = 2
+    while not status.stop.is_set():
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
+        if source.startswith("rtsp"):
+            cmd += ["-rtsp_transport", "tcp", "-timeout", "10000000"]
+        elif "://" in source:
+            cmd += ["-rw_timeout", "10000000"]
+        if pace:
+            cmd += ["-re"]
+        cmd += ["-use_wallclock_as_timestamps", "1", "-i", source, "-map", "0:v:0", "-an", "-sn", "-dn",
+                "-c", "copy", "-copyts", "-f", "segment", "-segment_time", str(segment_s),
+                "-segment_format", "matroska", "-strftime", "1", str(spool / "%Y%m%dT%H%M%SZ.part.mkv")]
+        # Note: the stream address, password included, is in this process's command line.
+        # Run the camera software on a computer only its administrators can sign in to.
+        proc = subprocess.Popen(cmd, env={**os.environ, "TZ": "UTC"}, stderr=subprocess.PIPE, text=True)
+        size = -1
+        while proc.poll() is None and not status.stop.is_set():
+            parts = sorted(spool.glob("*.part.mkv"))
+            for done in parts[:-1]:
+                _finish(done)
+            if parts:
+                now_size = parts[-1].stat().st_size
+                if now_size > size:
+                    status.stream_ok, backoff = True, 2
+                    status.last_frame_at = datetime.now(UTC).isoformat(timespec="seconds")
+                size = now_size
+            status.stop.wait(2)
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        for done in sorted(spool.glob("*.part.mkv")):
+            _finish(done)
+        if status.stop.is_set():
+            return
+        if pace and proc.returncode == 0:
+            status.stop.set()  # the test file ended
+            return
+        why = (proc.stderr.read().strip().splitlines() or ["stream ended"])[-1][:120] if proc.stderr else ""
+        status.stream_ok = False
+        status.error(f"stream lost ({_no_password(why)}); reconnecting in {backoff} s")
+        status.stop.wait(backoff)
+        backoff = min(backoff * 2, 60)
+
+
+def _no_password(text: str) -> str:
+    return re.sub(r"//[^/@\s]*@", "//", text)
+
+
+def _finish(part: Path) -> None:
+    """A finished piece: write the arrival time of each frame, then give it its final name
+    (the processor never touches a .part file)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                        "-of", "csv=p=0", str(part)], capture_output=True, text=True)
+    stamps = sorted(float(x) for x in r.stdout.split() if x.replace(".", "", 1).isdigit())
+    name = part.name.replace(".part.mkv", "")
+    if not stamps:
+        part.unlink(missing_ok=True)
+        return
+    (part.parent / f"{name}.times").write_text("".join(f"{round(t * 1000)}\n" for t in stamps))
+    part.rename(part.parent / f"{name}.mkv")
+
+
 # ---------------------------------------------------------------- the processor
 
 def start_time(path: Path) -> tuple[datetime, str]:
@@ -176,7 +251,7 @@ def process(folder: Path, args, status: Status) -> None:
         started, source = start_time(video)
         gps = _gps_for(video, args.gps_dir)
         cmd = [sys.executable, "-m", "pipeline.run", str(video), "--camera", args.camera, "--post", "--no-video",
-               "--every", str(args.every), "--start", started.isoformat(), "--clock-source", source]
+               "--per-second", str(args.per_second), "--start", started.isoformat(), "--clock-source", source]
         if args.tiles:
             cmd += ["--tiles", str(args.tiles)]
         if gps:
@@ -263,8 +338,9 @@ def main() -> None:
     src.add_argument("--watch", type=Path, help="folder where video files arrive")
     ap.add_argument("--spool", type=Path, help="where live pieces are written (default: spool/<camera>)")
     ap.add_argument("--segment", type=int, default=600, help="seconds per piece (default 600)")
-    ap.add_argument("--every", type=int, default=4,
-                    help="check every Nth frame (default 4: at 25 fps, as accurate as 2 in tests, twice as fast; 5 lost cases)")
+    ap.add_argument("--per-second", type=float, default=6,
+                    help="frames checked a second, whatever the camera's rate (default 6: as accurate as 12 in tests, "
+                         "twice as fast; 5 lost a case at 25 fps)")
     ap.add_argument("--tiles", type=int, default=0)
     ap.add_argument("--gps-dir", help="watch mode, vehicle cameras: folder of GPS logs from the same trip")
     ap.add_argument("--keep-dir", help="where pieces with cases are kept (default: <folder>/kept)")
@@ -297,7 +373,23 @@ def main() -> None:
         shown = f"{u.scheme}://{u.hostname}" if u.hostname else Path(source).name  # never the password
         folder = args.spool or Path(__file__).resolve().parents[1] / "spool" / camera_id
         folder.mkdir(parents=True, exist_ok=True)
-        threading.Thread(target=record, args=(source, folder, args.segment, status, args.pace), daemon=True).start()
+        # A piece being written when the program last stopped: keep what was recorded.
+        for part in folder.glob("*.part.mkv"):
+            _finish(part)
+        for part in folder.glob("*.part.mp4"):
+            times = part.with_name(part.name.replace(".part.mp4", ".part.times"))
+            if part.stat().st_size > 0 and times.exists() and times.stat().st_size > 0:
+                times.rename(times.with_name(times.name.replace(".part.times", ".times")))
+                part.rename(part.with_name(part.name.replace(".part.mp4", ".mp4")))
+            else:
+                part.unlink(missing_ok=True)
+                times.unlink(missing_ok=True)
+        import shutil
+
+        recorder = record_copy if shutil.which("ffmpeg") and shutil.which("ffprobe") else record
+        if recorder is record:
+            print("ffmpeg not found: using the slower recorder that re-compresses (install ffmpeg).")
+        threading.Thread(target=recorder, args=(source, folder, args.segment, status, args.pace), daemon=True).start()
         source = shown
     else:
         source = f"folder {args.watch.name}"

@@ -46,6 +46,8 @@ def main() -> None:
     ap.add_argument("video", type=Path)
     ap.add_argument("--camera", type=Path, required=True)
     ap.add_argument("--every", type=int, default=2, help="process every Nth frame")
+    ap.add_argument("--per-second", type=float, default=0,
+                    help="check about N frames a second, whatever the camera's frame rate (overrides --every)")
     ap.add_argument("--start", help="when the recording started, ISO time (default: file time)")
     ap.add_argument("--post", action="store_true", help="send violations to the backend")
     ap.add_argument("--max-seconds", type=float, default=0)
@@ -64,6 +66,8 @@ def main() -> None:
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     camera_id, lanes = load_camera(a.camera, w, h)
+    if a.per_second:
+        a.every = max(1, round(fps / a.per_second))
     start = datetime.fromisoformat(a.start) if a.start else datetime.fromtimestamp(a.video.stat().st_mtime, IST)
     times_file = a.video.with_suffix(".times")
     times = [int(x) for x in times_file.read_text().split()] if times_file.exists() else None
