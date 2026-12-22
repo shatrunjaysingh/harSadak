@@ -12,13 +12,14 @@ from sqlalchemy import or_, select
 from app.api.deps import CurrentOfficer, DbSession, require
 from app.core import scope
 from app.core.rbac import Permission
-from app.models import AuditEntry, Case, CitizenReport, Officer
+from app.models import AuditEntry, Camera, Case, CitizenReport, Officer, Shift, Vehicle
 
 router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(require(Permission.AUDIT_READ))])
 
 #: Fields shown from an entry's detail. Never free text or anything personal.
 SHOWN = ("case", "report", "violation", "plate", "found", "reason", "challan", "warning", "officer", "badge",
-         "username", "role", "area", "mode", "enabled", "ok", "added", "updated", "skipped", "changes")
+         "username", "role", "area", "mode", "enabled", "ok", "added", "updated", "skipped", "changes",
+         "camera", "vehicle", "registration", "operator", "fields", "marks", "bodycam", "assigned_site")
 
 
 @router.get("/log")
@@ -29,7 +30,13 @@ async def log(db: DbSession, officer: CurrentOfficer, before: int | None = None,
     report_ids = select(CitizenReport.id.cast(AuditEntry.record_id.type)).where(
         scope.visible(CitizenReport.jurisdiction_path, mine))
     officer_ids = select(Officer.id.cast(AuditEntry.record_id.type)).where(scope.visible(Officer.jurisdiction_path, mine))
+    camera_ids = select(Camera.id).where(scope.visible(Camera.jurisdiction_path, mine))
+    vehicle_ids = select(Vehicle.id).where(scope.visible(Vehicle.jurisdiction_path, mine))
+    shift_ids = select(Shift.id.cast(AuditEntry.record_id.type)).where(scope.visible(Shift.jurisdiction_path, mine))
     allowed = or_(
+        (AuditEntry.record_type == "camera") & AuditEntry.record_id.in_(camera_ids),
+        (AuditEntry.record_type == "vehicle") & AuditEntry.record_id.in_(vehicle_ids),
+        (AuditEntry.record_type == "shift") & AuditEntry.record_id.in_(shift_ids),
         (AuditEntry.record_type == "case") & AuditEntry.record_id.in_(case_ids),
         (AuditEntry.record_type == "report") & AuditEntry.record_id.in_(report_ids),
         (AuditEntry.record_type == "officer") & AuditEntry.record_id.in_(officer_ids),

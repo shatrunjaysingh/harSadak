@@ -76,7 +76,7 @@ async def world():
         people = {}
         for key, role, path in (("z1", "reviewer", z1), ("z2", "reviewer", z2), ("sup", "supervisor", dist),
                                 ("admin", "state_admin", st), ("dadmin", "admin", dist), ("z1b", "reviewer", z1),
-                                ("auditor", "auditor", dist)):
+                                ("auditor", "auditor", dist), ("field", "field", z1)):
             o = Officer(username=f"{key}.{s.lower()}", full_name=f"Officer {key}", designation="SI",
                         badge_no=f"B-{key}", role=role, jurisdiction_path=path,
                         password_hash=hash_password(PASSWORD))

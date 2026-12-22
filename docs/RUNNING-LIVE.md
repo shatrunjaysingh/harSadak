@@ -31,12 +31,13 @@ uv run python -m pipeline.live --camera cameras/jsr-z1-01.json --stream
 
 Speed (measured 23 Dec 2026 on a 2018 4-core Intel laptop, no GPU):
 
-| | Every 2nd frame | Every 4th (default) | Every 5th |
+| | Every 2nd frame | Every 4th (about 6 checks a second: the default) | Every 5th |
 |---|---|---|---|
 | Cases found (3 known) | 3 | 3, same moments | 2, plus 1 extra |
 | Time for 41 s of video | 78 s | 40 s | 31 s |
 
-- Every 4th frame keeps up with one camera on that laptop. A current data-centre server
+- About 6 checks a second (`--per-second 6`, the default; every 4th frame of a 25 fps camera) keeps up with one
+  camera on that laptop. A busy 1080p junction (the Hyderabad clip) ran about 2 times slower than real time. A current data-centre server
   with 16 or more cores should handle several cameras; measure it with one real clip
   before buying anything.
 - **Zooming in (`--tiles`) costs 4 to 8 times more.** At 1920x1080 it managed under one
@@ -119,3 +120,36 @@ frame, video waiting, clock offset and, for vehicles, the last GPS. A camera sil
 4. Every fixed camera surveyed (Administration → Cameras and locations). Every vehicle
    has a phone or tracker sending GPS.
 5. A week with Camera health all green before the first challan.
+
+
+## Many cameras: the camera manager
+
+Connect cameras in **Vehicles and cameras** (stream address, encrypted; or "copied at the
+depot" for vehicles and body cameras) and switch them on. Then, on a server inside the
+control room or depot network:
+
+    INGEST_URL=https://... INGEST_TOKEN=... uv run python -m pipeline.manager --depot /data/depot
+
+It asks the server every minute what to run, runs one camera program per camera, restarts
+any that stop and stops any switched off. Depot cameras are read from `/data/depot/<camera id>/`.
+
+The recorder copies the camera's stream as it arrives (no re-compression, sound dropped):
+about 30 MB a minute per 4 Mbit/s camera, against about 190 MB before, and very little
+processor time. It needs ffmpeg; without it the old recorder is used.
+
+Note: ffmpeg is given the stream address, password included, on its command line, which
+other users of that computer could see. Run it on a server only its administrators sign in to.
+
+## Patrol vehicles and field staff
+
+- A vehicle has a home area, the state's authorisation order and its expiry; its cameras each
+  have a Rule 167A certificate and expiry. Footage recorded after either runs out cannot be
+  approved as a challan (the case screen says why).
+- Crew sign in with a **Field staff** account (sees no cases, owners or plates) on the phone that
+  rides in the vehicle, open **On duty**, choose the vehicle and start the shift. They see only
+  their vehicle's posting from today's random plan. The phone sends the vehicle's GPS, which all
+  its cameras share, and the crew tap **Mark** when they see a violation; supervisors see shifts
+  and marks in Vehicles and cameras.
+- Citizens can record inside the app: no sound, a clock check, GPS at the marked moment, a
+  fingerprint made when recording stops. Officers see these checks on the report. Still a
+  warning only, never a challan.

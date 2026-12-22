@@ -1,0 +1,224 @@
+"use client";
+
+import { Crosshair, MapPin, Power } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fleetApi, type Duty, type GpsFix } from "@/lib/api";
+import { clockOffset } from "@/lib/recorder";
+
+const SEND_EVERY_MS = 10_000;
+const MAX_QUEUE = 4 * 3600;
+const MARKS: [string, string, string][] = [
+  ["no_helmet", "No helmet", "हेलमेट नहीं"],
+  ["triple_riding", "Triple riding", "तीन सवारी"],
+  ["wrong_side", "Wrong side", "गलत दिशा"],
+  ["other", "Other", "अन्य"],
+];
+
+/**
+ * The crew's phone, on duty. Start a shift with a vehicle (or a body camera), go where
+ * today's plan sends you, keep this screen open: it sends the vehicle's position for its
+ * cameras and lets you mark what you see, which is how we measure what the cameras miss.
+ * The crew never sees cases, owners or plates.
+ */
+export default function DutyPage() {
+  const [duty, setDuty] = useState<Duty | null | undefined>(undefined);
+  const [vehicles, setVehicles] = useState<{ id: string; registration: string; name: string }[]>([]);
+  const [vehicle, setVehicle] = useState("");
+  const [onFoot, setOnFoot] = useState(false);
+  const [bodycam, setBodycam] = useState("");
+  const [offset, setOffset] = useState<number | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [last, setLast] = useState<GpsFix | null>(null);
+  const [sent, setSent] = useState(0);
+  const [queued, setQueued] = useState(0);
+  const [flash, setFlash] = useState<string | null>(null);
+  const queue = useRef<GpsFix[]>([]);
+  const markQueue = useRef<{ at: string; violation: string; lat?: number; lon?: number }[]>([]);
+
+  const load = useCallback(() => {
+    fleetApi.duty().then(setDuty, (e) => setProblem(e.message));
+    fleetApi.dutyVehicles().then((v) => { setVehicles(v); if (v.length === 1) setVehicle(v[0].id); }, () => {});
+  }, []);
+  useEffect(() => { load(); clockOffset().then(setOffset); }, [load]);
+
+  // On duty: position every second, sent every 10 s; marks kept until the network takes them.
+  useEffect(() => {
+    if (!duty) return;
+    let lock: WakeLockSentinel | null = null;
+    navigator.wakeLock?.request("screen").then((l) => { lock = l; }, () => {});
+    const watch = "geolocation" in navigator ? navigator.geolocation.watchPosition(
+      (p) => {
+        const fix: GpsFix = {
+          at: new Date(p.timestamp - (offset ?? 0)).toISOString(), lat: p.coords.latitude, lon: p.coords.longitude,
+          accuracy_m: p.coords.accuracy, speed_kmh: p.coords.speed != null ? p.coords.speed * 3.6 : null,
+          heading_deg: p.coords.heading != null && !Number.isNaN(p.coords.heading) ? p.coords.heading : null,
+        };
+        setLast(fix);
+        if (duty.vehicle) {
+          queue.current.push(fix);
+          if (queue.current.length > MAX_QUEUE) queue.current.splice(0, queue.current.length - MAX_QUEUE);
+          setQueued(queue.current.length);
+        }
+      },
+      (e) => setProblem(e.code === e.PERMISSION_DENIED ? "Location is not allowed. Allow it for this site in the browser settings." : "No GPS signal yet."),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 },
+    ) : null;
+    const send = setInterval(async () => {
+      const batch = queue.current.slice(0, 600);
+      if (batch.length && duty.vehicle) {
+        try {
+          const r = await fleetApi.gps(batch);
+          queue.current.splice(0, batch.length);
+          setSent((n) => n + r.stored);
+          setQueued(queue.current.length);
+          setProblem(null);
+        } catch { /* no network: try again */ }
+      }
+      while (markQueue.current.length) {
+        try {
+          const r = await fleetApi.mark(markQueue.current[0]);
+          markQueue.current.shift();
+          setDuty((d) => (d ? { ...d, marks: r.marks } : d));
+        } catch { break; }
+      }
+    }, SEND_EVERY_MS);
+    return () => { if (watch != null) navigator.geolocation.clearWatch(watch); clearInterval(send); lock?.release().catch(() => {}); };
+  }, [duty?.id, duty?.vehicle, offset]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function start() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      setDuty(await fleetApi.start(onFoot ? { bodycam_id: bodycam, clock_offset_ms: offset ?? null } : { vehicle_id: vehicle, clock_offset_ms: offset ?? null }));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "Could not start.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function end() {
+    setBusy(true);
+    try {
+      await fleetApi.end();
+      queue.current = [];
+      setDuty(null);
+      setSent(0);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "Could not end the shift.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function mark(violation: string, label: string) {
+    const m = { at: new Date(Date.now() - (offset ?? 0)).toISOString(), violation,
+      ...(last ? { lat: last.lat, lon: last.lon } : {}) };
+    navigator.vibrate?.(60);
+    setFlash(label);
+    setTimeout(() => setFlash(null), 1200);
+    // Sent now; kept for the 10-second retry only if the network is down.
+    fleetApi.mark(m).then((r) => setDuty((d) => (d ? { ...d, marks: r.marks } : d)), () => { markQueue.current.push(m); });
+  }
+
+  const clockText = offset === undefined ? "Checking the phone's clock…" : offset === null ? "Phone clock not checked (no network)."
+    : Math.abs(offset) <= 2000 ? "Phone clock is right." : `Phone clock is ${Math.round(Math.abs(offset) / 1000)} s ${offset > 0 ? "fast" : "slow"}: corrected.`;
+  const good = last && (last.accuracy_m ?? 99) <= 30;
+
+  if (duty === undefined) return <div className="subtle">Loading…</div>;
+
+  if (!duty) {
+    return (
+      <div className="animate-fade max-w-md">
+        <h1 className="h-page">Go on duty</h1>
+        <p className="subtle mt-1">Plug the phone in and keep this screen open for the whole shift.</p>
+        <div className="card mt-5 space-y-4 p-4">
+          <div className="flex gap-2">
+            <button className={!onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(false)}>Patrol vehicle</button>
+            <button className={onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(true)}>On foot, body camera</button>
+          </div>
+          {onFoot ? (
+            <div>
+              <label className="label" htmlFor="bc">Body camera number</label>
+              <input id="bc" className="input mono" value={bodycam} onChange={(e) => setBodycam(e.target.value)} maxLength={64} placeholder="e.g. BWC-0142" />
+            </div>
+          ) : (
+            <div>
+              <label className="label" htmlFor="v">Vehicle</label>
+              <select id="v" className="input" value={vehicle} onChange={(e) => setVehicle(e.target.value)}>
+                <option value="">{vehicles.length ? "Choose…" : "No vehicles in your area"}</option>
+                {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} · {v.name}</option>)}
+              </select>
+            </div>
+          )}
+          <p className="text-sm2 text-muted">{clockText}</p>
+          <button className="btn-primary w-full" disabled={busy || (onFoot ? !bodycam.trim() : !vehicle)} onClick={start}>
+            <Power size={16} /> {busy ? "Starting…" : "Start shift"}
+          </button>
+          {problem && <p className="text-sm2 text-danger" role="alert">{problem}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  const a = duty.assignment;
+  return (
+    <div className="animate-fade max-w-md space-y-4">
+      <div>
+        <h1 className="h-page">On duty</h1>
+        <p className="subtle mt-1">
+          {duty.vehicle ? `${duty.vehicle.registration} · ${duty.vehicle.name}` : `On foot · body camera ${duty.bodycam_id}`}
+          {" · since "}{new Date(duty.started_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
+        </p>
+      </div>
+
+      {a ? (
+        <div className="card p-4">
+          <div className="label">Today&apos;s posting</div>
+          <div className="text-lg font-semibold">{a.site}</div>
+          <p className="text-sm2">{a.shift}, {a.window} · stay {a.stay_minutes} minutes</p>
+          {a.note && <p className="mt-1 text-sm2 text-muted">{a.note}</p>}
+          {a.lat != null && a.lon != null && (
+            <a className="btn-secondary mt-3 w-full" href={`geo:${a.lat},${a.lon}?q=${a.lat},${a.lon}`}><MapPin size={15} /> Open in the phone&apos;s map</a>
+          )}
+          <p className="mt-2 text-xs2 text-muted">Confidential. Do not share where you are posted.</p>
+        </div>
+      ) : (
+        <div className="card p-4 text-sm2 text-muted">No posting from today&apos;s plan. Follow your supervisor&apos;s instructions.</div>
+      )}
+
+      <div className="card p-4">
+        <div className="label">I see a violation</div>
+        <div className="grid grid-cols-2 gap-2">
+          {MARKS.map(([k, label, hi]) => (
+            <button key={k} onClick={() => mark(k, label)} className="flex h-20 flex-col items-center justify-center rounded-lg font-semibold"
+              style={{ background: "var(--accent-soft, #fff4e5)", border: "1px solid var(--accent)" }}>
+              <span className="flex items-center gap-1.5"><Crosshair size={16} /> {label}</span>
+              <span className="text-xs2 font-normal text-muted">{hi}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-sm2" role="status">
+          {flash ? <span style={{ color: "var(--jade)" }}>Marked: {flash}</span> : `${duty.marks} marked this shift`}
+        </p>
+        <p className="mt-1 text-xs2 text-muted">
+          Tap when you see one. Do not stop the vehicle. Marks are compared with what the cameras found, to make them better; a mark is never a fine.
+        </p>
+      </div>
+
+      <div className="card space-y-1 p-4 text-sm2">
+        <div className="flex items-center gap-2">
+          <span className={good ? "badge-success" : "badge-warning"}>{!last ? "Waiting for GPS" : good ? "GPS good" : "GPS weak"}</span>
+          {last && <span className="text-muted">±{Math.round(last.accuracy_m ?? 0)} m{last.speed_kmh != null && ` · ${Math.round(last.speed_kmh)} km/h`}</span>}
+        </div>
+        {duty.vehicle && <div className="text-muted">Position sent {sent}{queued > 0 && ` · ${queued} waiting for the network`}</div>}
+        <div className="text-muted">{clockText}</div>
+        {!good && last && duty.vehicle && <p className="text-xs2 text-muted">The cameras&apos; evidence needs the vehicle within 30 m. Keep the phone on the dashboard where it sees the sky.</p>}
+        {problem && <p className="text-danger" role="alert">{problem}</p>}
+      </div>
+
+      <button className="btn-secondary w-full" onClick={end} disabled={busy}><Power size={16} /> End shift</button>
+    </div>
+  );
+}

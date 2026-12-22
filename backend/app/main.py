@@ -18,6 +18,7 @@ from app.api.v1 import (
     cameras,
     cases,
     evidence,
+    fleet,
     ingest,
     officers,
     owners,
@@ -57,7 +58,7 @@ app = FastAPI(title=settings.product_name, version="0.1.0", lifespan=lifespan,
               openapi_url="/api/openapi.json" if settings.environment == "development" else None)
 
 for module in (auth, ingest, cases, evidence, reference, results, reports, patrol, officers, settings_routes, audit_log,
-               owners, cameras):
+               owners, cameras, fleet):
     app.include_router(module.router, prefix=settings.api_v1_prefix)
 app.include_router(reports.public, prefix=settings.api_v1_prefix)
 app.include_router(owners.public, prefix=settings.api_v1_prefix)

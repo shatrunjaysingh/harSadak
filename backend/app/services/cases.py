@@ -104,7 +104,7 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
     if gps is None and camera.kind in location.MOBILE:  # a vehicle's phone streams GPS to us live
         from app.services import live
 
-        gps = await live.fix_for(db, camera.id, d.observed_at)
+        gps = await live.fix_for(db, camera, d.observed_at)
 
     # The same vehicle, the same violation, the same video: one case, several detections.
     case = None
@@ -208,6 +208,11 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
             raise CaseError("A registration record must be found for the plate before approval.")
         if not vehicle_match_confirmed:
             raise CaseError("Confirm that the vehicle in the evidence matches the registration record.")
+        from app.services import fleet
+
+        device = await fleet.device_problem(db, case.camera, case.observed_at)
+        if device:
+            raise CaseError(f"{device} Reject it or ask for more evidence.")
         when = frame_clock.of_case(case)
         if when["status"] == "bad":
             raise CaseError(f"When this happened is not certain enough for a challan: {when['problem']} "

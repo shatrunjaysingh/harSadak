@@ -37,7 +37,7 @@ router = APIRouter(prefix="/reports", tags=["reports"], dependencies=[Depends(re
 
 MAX_PHOTO, MAX_VIDEO = 15 * 1024 * 1024, 60 * 1024 * 1024
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/heic", "image/webp"}
-VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/3gpp"}
+VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/3gpp", "video/webm"}
 _recent: dict[str, deque[float]] = defaultdict(deque)
 
 STATUS_FOR_REPORTER = {
@@ -69,6 +69,13 @@ async def areas(db: DbSession) -> list[dict[str, Any]]:
     return [{"path": j.path, "name": j.name, "level": j.level, "geo": j.geo} for j in (await db.execute(q)).scalars()]
 
 
+@public.get("/time")
+async def server_time() -> dict[str, int]:
+    """For the phone's clock check: the app measures its offset against this, allowing
+    for the round trip. This server keeps time with the national time servers (NTP)."""
+    return {"ms": int(time.time() * 1000)}
+
+
 @public.get("/violations")
 async def violations() -> dict[str, Any]:
     return {k: {"label": o.label, "label_hi": o.label_hi} for k, o in OFFENCES.items()}
@@ -78,9 +85,11 @@ class ReportMeta(BaseModel):
     violation: str
     area: str
     observed_at: datetime
-    place: str = Field(min_length=3, max_length=160)
+    place: str | None = Field(None, max_length=160)
     plate: str | None = Field(None, max_length=16)
     contact: str | None = Field(None, max_length=80)
+    #: Only from the in-app recorder: times, clock check, GPS, marks, fingerprint.
+    capture: dict[str, Any] | None = None
 
 
 @public.post("/reports", status_code=201)
@@ -95,7 +104,7 @@ async def submit(request: Request, db: DbSession, background: BackgroundTasks, m
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, e.errors(include_url=False))
     got: list[tuple[bytes, str]] = []
     for f in files[:4]:
-        mime = (f.content_type or "").lower()
+        mime = (f.content_type or "").lower().split(";")[0].strip()
         if mime not in PHOTO_TYPES | VIDEO_TYPES:
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Send photos (JPEG/PNG) or a video (MP4).")
         limit = MAX_VIDEO if mime in VIDEO_TYPES else MAX_PHOTO
@@ -106,7 +115,7 @@ async def submit(request: Request, db: DbSession, background: BackgroundTasks, m
     try:
         rep, key = await reports.submit(db, reports.ReportIn(
             violation=m.violation, jurisdiction_path=m.area, observed_at=m.observed_at, place=m.place,
-            plate=m.plate, contact=m.contact), got)
+            plate=m.plate, contact=m.contact, capture=m.capture), got)
     except face_blur.BlurUnavailable as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
     except ValueError as e:
@@ -164,7 +173,7 @@ async def report_detail(report_id: uuid.UUID, db: DbSession, officer: CurrentOff
             "frames": [{"id": str(f.evidence.id), "sha256": f.evidence.sha256, "faces_blurred": f.faces_blurred}
                        for f in r.frames],
             "original_sha256": r.original_sha256, "vehicle": r.vehicle, "reason_code": r.reason_code,
-            "forensics": r.forensics,
+            "forensics": r.forensics, "capture": r.capture,
             "decided_by": r.decided_by.full_name if r.decided_by else None,
             "decided_at": r.decided_at.isoformat() if r.decided_at else None,
             "warning": None if r.warning is None else {"number": r.warning.number, "text": r.warning.text,

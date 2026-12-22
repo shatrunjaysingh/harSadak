@@ -58,23 +58,42 @@ def photo(data: bytes) -> tuple[bytes, int]:
     return _jpeg(blurred), n
 
 
-def video_frames(data: bytes, count: int = 3) -> list[tuple[bytes, int]]:
-    """Three frames from across the clip, faces blurred. The clip itself is not kept."""
-    with tempfile.NamedTemporaryFile(suffix=".mp4") as f:
+def video_frames(data: bytes, count: int = 3, at: list[float] | None = None) -> list[tuple[bytes, int]]:
+    """Frames from the clip, faces blurred: at the given seconds (the moments the person
+    tapped "mark"), or else `count` spread across it. The clip itself is not kept.
+    Reads straight through, so it works for phone recordings (WebM) that do not say how
+    many frames they have."""
+    with tempfile.NamedTemporaryFile(suffix=".video") as f:
         f.write(data)
         f.flush()
         cap = cv2.VideoCapture(f.name)
-        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        if not cap.isOpened() or total <= 0:
+        if not cap.isOpened():
             raise ValueError("That file is not a video we can read.")
-        out = []
-        for i in range(count):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (i + 1) / (count + 1)))
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        fps = fps if 1 <= fps <= 120 else 30.0
+        frames: list[tuple[float, np.ndarray]] = []
+        i = 0
+        while len(frames) < 7200:
             ok, img = cap.read()
-            if ok:
-                blurred, n = _blur(img)
-                out.append((_jpeg(blurred), n))
+            if not ok:
+                break
+            ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+            t = ms / 1000 if ms and ms > 0 else i / fps
+            # Keep about 5 a second: enough to choose from, small in memory.
+            if not frames or t - frames[-1][0] >= 0.2:
+                frames.append((t, img))
+            i += 1
         cap.release()
-    if not out:
+    if not frames:
         raise ValueError("Could not read any frames from that video.")
+    end = frames[-1][0]
+    targets = [min(max(0.0, x), end) for x in at] if at else [end * (k + 1) / (count + 1) for k in range(count)]
+    out, used = [], set()
+    for target in targets:
+        j = min(range(len(frames)), key=lambda k: abs(frames[k][0] - target))
+        if j in used:
+            continue
+        used.add(j)
+        blurred, n = _blur(frames[j][1])
+        out.append((_jpeg(blurred), n))
     return out

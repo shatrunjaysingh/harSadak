@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { REPORT_STATUS, reportsApi, type ReportDetail } from "@/lib/api";
+import { REPORT_STATUS, reportsApi, type Capture, type ReportDetail } from "@/lib/api";
 import { when } from "@/lib/format";
 
 const LEVEL: Record<string, [string, string]> = {
@@ -15,6 +15,41 @@ const LEVEL: Record<string, [string, string]> = {
   high: ["badge-danger", "Strong signs of editing or an AI-made image"],
   unchecked: ["badge", "Could not be checked"],
 };
+
+/** What the in-app recorder captured, as checked by the server. Gallery uploads have none. */
+function CaptureCard({ c }: { c: Capture | null }) {
+  if (!c) {
+    return (
+      <div className="card p-4 text-sm2">
+        <div className="label">How it was taken</div>
+        <span className="text-muted">Picked from the phone&apos;s gallery: the time, place and age are only what the reporter typed.</span>
+      </div>
+    );
+  }
+  const row = (ok: boolean | null, label: string, text: string) => (
+    <li className="flex gap-2">
+      <span className={ok == null ? "badge-info" : ok ? "badge-success" : "badge-warning"} style={{ minWidth: 64, justifyContent: "center" }}>
+        {ok == null ? "Unknown" : ok ? "Yes" : "Check"}
+      </span>
+      <span><span className="font-medium">{label}.</span> <span className="text-muted">{text}</span></span>
+    </li>
+  );
+  const at = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "medium" });
+  return (
+    <div className="card p-4">
+      <div className="label">Recorded in the app</div>
+      <ul className="mt-1 space-y-2 text-sm2">
+        {row(c.sealed, "Unchanged since recording", c.sealed ? "The file's fingerprint matches the one the app made when recording stopped." : "The fingerprint does not match: the file was changed after recording, or sent by something other than the app.")}
+        {row(c.clock.status === "unknown" ? null : c.clock.status !== "bad", "Time", c.clock.text)}
+        {row(c.gps === "yes" ? c.in_chosen_area !== "no" : null, "Place",
+          c.gps === "yes" ? `Phone's GPS at the marked moment, ±${c.accuracy_m ?? "?"} m.${c.in_chosen_area === "no" ? " It is outside the area the reporter chose." : ""}` : "No GPS while recording.")}
+        {row(c.marked, "Marked", c.marked ? `The reporter tapped at ${c.moments.map((m) => `${m.t.toFixed(1)} s`).join(", ")}; the frames are from just before.` : "Nothing marked: the frames are spread across the clip.")}
+      </ul>
+      {c.moments.length > 0 && <p className="mt-2 text-sm2">At {at(c.moments[0].at)} ({c.seconds} s clip).</p>}
+      <p className="mt-2 text-xs2 text-muted">{c.note} A modified app could fake these, so weigh them, as with any tip.</p>
+    </div>
+  );
+}
 
 /** Forensic AI's verdict on the original photos. A sign to weigh, never proof on its own. */
 function ForensicsCard({ f }: { f: ReportDetail["forensics"] }) {
@@ -98,7 +133,8 @@ export default function ReportPage() {
         </div>
 
         <div className="space-y-4">
-          <ForensicsCard f={r.forensics} />
+          <CaptureCard c={r.capture} />
+          {!r.capture && <ForensicsCard f={r.forensics} />}
           <div className="card p-4">
             <div className="label">Number plate</div>
             {open ? (

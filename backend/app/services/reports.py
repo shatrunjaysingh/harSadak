@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES
 from app.models import CitizenReport, Jurisdiction, Officer, ReportFrame, Warning
-from app.services import evidence_store, face_blur, integrations, notices, vehicle_registry
+from app.services import capture, evidence_store, face_blur, integrations, notices, vehicle_registry
 
 _NUMBER_LOCK = 7400213
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -45,6 +45,8 @@ class ReportIn:
     place: str
     plate: str | None = None
     contact: str | None = None
+    #: From the in-app recorder (services/capture.py); None for gallery uploads.
+    capture: dict | None = None
 
 
 def _hash_key(key: str) -> str:
@@ -58,6 +60,20 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
     area = await db.get(Jurisdiction, r.jurisdiction_path)
     if area is None or area.level == "state":
         raise ReportError("Choose the district or zone where it happened.")
+    checked = None
+    if r.capture is not None:
+        if len(files) != 1 or not files[0][1].startswith("video/"):
+            raise ReportError("An in-app recording is one video.")
+        try:
+            checked = capture.check(r.capture, files[0][0], area.geo)
+        except capture.CaptureError as e:
+            raise ReportError(str(e))
+        r.observed_at = checked["observed_at"]
+        spot = next((m["where"] for m in checked["summary"]["moments"] if m["where"]), None)
+        if not (r.place or "").strip() and spot:
+            r.place = f"GPS {spot['lat']:.5f}, {spot['lon']:.5f} (±{spot['accuracy_m'] or '?'} m)"
+    if len((r.place or "").strip()) < 3:
+        raise ReportError("Say where it happened.")
     if r.observed_at > datetime.now(UTC) + timedelta(minutes=5):
         raise ReportError("The time is in the future.")
     if r.observed_at < datetime.now(UTC) - timedelta(days=7):
@@ -73,7 +89,8 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
 
     frames: list[tuple[bytes, int]] = []
     for data, _ in files:
-        frames += face_blur.video_frames(data) if kind == "video" else [face_blur.photo(data)]
+        frames += (face_blur.video_frames(data, at=checked["mark_seconds"] if checked else None)
+                   if kind == "video" else [face_blur.photo(data)])
 
     key = secrets.token_urlsafe(18)
     rep = CitizenReport(
@@ -83,6 +100,7 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
         original_sha256=[hashlib.sha256(d).hexdigest() for d, _ in files],
         plate=vehicle_registry.normalise(r.plate) if r.plate and vehicle_registry.looks_valid(r.plate) else None,
         reporter_contact_encrypted=crypto.encrypt_json({"contact": r.contact.strip()}) if r.contact else None,
+        capture=checked["summary"] if checked else None,
     )
     db.add(rep)
     await db.flush()
@@ -92,7 +110,8 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
     await audit.record(db, actor_type="public", actor_id="reporter", action="report.submitted",
                        record_type="report", record_id=str(rep.id),
                        detail={"report": rep.reference, "violation": rep.violation, "media": kind,
-                               "frames": len(frames), "area": area.path})
+                               "frames": len(frames), "area": area.path, "in_app": checked is not None,
+                               "sealed": checked["summary"]["sealed"] if checked else None})
     await db.commit()
     return rep, key
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, TriangleAlert } from "lucide-react";
+import { Activity, BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, Truck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -20,7 +20,8 @@ const NAV = [
   { href: "/patrol", label: "Patrol plan", icon: Shuffle, perm: "patrol:read" },
   { href: "/results", label: "Results", icon: BarChart3, perm: "results:read" },
   { href: "/health", label: "Camera health", icon: Activity, perm: "patrol:read" },
-  { href: "/gps", label: "Vehicle GPS", icon: Navigation, perm: "case:read" },
+  { href: "/fleet", label: "Vehicles and cameras", icon: Truck, perm: "patrol:read" },
+  { href: "/duty", label: "On duty", icon: Navigation, perm: "field:duty" },
   { href: "/admin", label: "Administration", icon: Settings, perm: "officer:read" },
 ];
 
@@ -47,6 +48,11 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
           if (path !== "/account") router.replace("/account");
           return;
         }
+        // Field staff have one screen; sign-in sends everyone to cases, which they cannot see.
+        if (!can(o, "case:read") && can(o, "field:duty") && path !== "/duty" && path !== "/account") {
+          router.replace("/duty");
+          return;
+        }
         setAreas(await api.areas());
         // The filter is kept for this tab only, and holds an area code, nothing personal.
         setAreaState(sessionStorage.getItem("area") ?? "");
@@ -68,6 +74,27 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
 
   if (!officer) return <div className="min-h-screen" />;
   const idleBanner = <IdleWatch onSignOut={() => signOut(true)} />;
+
+  // Field staff: a phone in a vehicle, nobody touching it for hours. They can see no
+  // cases or personal details, so the screen is not signed out for being left alone;
+  // the server still ends the session if the phone stops sending.
+  if (!can(officer, "case:read") && can(officer, "field:duty")) {
+    return (
+      <OfficerContext.Provider value={{ officer, areas, area, setArea }}>
+        <div className="min-h-screen px-4 py-4">
+          <header className="mx-auto mb-5 flex max-w-md items-center justify-between">
+            <span className="flex items-center gap-2"><Mark size={26} />
+              <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>{PRODUCT_NAME}</span></span>
+            <span className="text-right text-xs2 text-muted">
+              {officer.full_name} · {officer.badge_no}
+              <button onClick={() => signOut()} className="ml-3 underline">Sign out</button>
+            </span>
+          </header>
+          <main className="mx-auto max-w-md">{children}</main>
+        </div>
+      </OfficerContext.Provider>
+    );
+  }
 
   const own = areas.find((a) => a.path === officer.jurisdiction_path);
   const narrower = areas.filter((a) => a.path !== officer.jurisdiction_path);

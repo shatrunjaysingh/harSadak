@@ -244,6 +244,7 @@ export type ReportDetail = Omit<ReportSummary, "frames"> & {
   offence: { label: string; label_hi: string };
   frames: { id: string; sha256: string; faces_blurred: number }[];
   original_sha256: string[];
+  capture: Capture | null;
   forensics: null | {
     status: "done" | "failed" | "not_checked";
     reason?: "video" | "not_connected";
@@ -296,6 +297,7 @@ export const reportsApi = {
 
 /** No account: the public side. Nothing here sets or needs a cookie. */
 export const publicApi = {
+  time: () => call<{ ms: number }>("/public/time"),
   areas: () => call<Area[]>("/public/areas"),
   violations: () => call<Record<string, { label: string; label_hi: string }>>("/public/violations"),
   submit: async (meta: Record<string, unknown>, files: File[]) => {
@@ -487,4 +489,52 @@ export const ROLE_NAME: Record<string, string> = {
   admin: "Administrator",
   state_admin: "State administrator",
   auditor: "Auditor",
+  field: "Field staff",
+};
+
+// ---------------------------------------------------------------- patrol vehicles and duty
+
+export type Approval = "ok" | "expiring" | "expired" | "missing" | "police";
+export type VehicleRow = {
+  id: string; registration: string; name: string; jurisdiction_path: string; operator: "own" | "police";
+  authorisation_ref: string | null; authorisation_expires: string | null; authorisation: Approval; active: boolean;
+  cameras: { id: string; mount: string | null; name: string; state: string; approval: Approval }[];
+};
+export type Connection = {
+  id: string; name: string; kind: string; jurisdiction_path: string; ingest: "stream" | "depot"; enabled: boolean;
+  stream: string | null; vehicle_id: string | null; mount: string | null; device_approval_ref: string | null;
+  device_approval_expires: string | null; approval: Approval;
+};
+export type Assignment = { shift: string; window: string; stay_minutes: number; site_id: string; site: string;
+  area: string; note: string; lat: number | null; lon: number | null; day: string };
+export type Duty = {
+  id: string; vehicle: { id: string; registration: string; name: string } | null; bodycam_id: string | null;
+  jurisdiction_path: string; assignment: Assignment | null; started_at: string; ended_at: string | null;
+  phone_clock_offset_ms: number | null; marks: number; officer?: string; badge?: string;
+};
+
+export const fleetApi = {
+  vehicles: () => call<VehicleRow[]>("/fleet/vehicles"),
+  addVehicle: (body: Record<string, unknown>) => call<VehicleRow>("/fleet/vehicles", { method: "POST", body: JSON.stringify(body) }),
+  changeVehicle: (id: string, body: Record<string, unknown>) =>
+    call<VehicleRow>(`/fleet/vehicles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  connections: () => call<Connection[]>("/fleet/connections"),
+  connect: (id: string, body: Record<string, unknown>) =>
+    call<Connection>(`/fleet/connections/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  shifts: (day?: string) => call<Duty[]>(`/fleet/shifts${day ? `?day=${day}` : ""}`),
+  dutyVehicles: () => call<{ id: string; registration: string; name: string }[]>("/fleet/duty/vehicles"),
+  duty: () => call<Duty | null>("/fleet/duty"),
+  start: (body: { vehicle_id?: string; bodycam_id?: string; clock_offset_ms: number | null }) =>
+    call<Duty>("/fleet/duty/start", { method: "POST", body: JSON.stringify(body) }),
+  mark: (body: { at: string; violation: string; lat?: number; lon?: number }) =>
+    call<{ marks: number }>("/fleet/duty/marks", { method: "POST", body: JSON.stringify(body) }),
+  gps: (fixes: GpsFix[]) => call<{ stored: number }>("/fleet/duty/gps", { method: "POST", body: JSON.stringify({ fixes }) }),
+  end: () => call<Duty>("/fleet/duty/end", { method: "POST" }),
+};
+
+export type Capture = {
+  in_app: true; sealed: boolean; seconds: number; marked: boolean;
+  clock: { status: "ok" | "corrected" | "bad" | "unknown"; offset_ms?: number; text: string };
+  moments: { t: number; at: string; where: { lat: number; lon: number; accuracy_m: number | null; gap_s: number } | null }[];
+  gps: "yes" | "none"; accuracy_m: number | null; in_chosen_area: "yes" | "no" | "unknown"; note: string;
 };

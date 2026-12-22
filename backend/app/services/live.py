@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core import audit
-from app.models import Camera, GpsFix
+from app.models import Camera, GpsFix, Vehicle
 from app.services import location
 
 log = logging.getLogger(__name__)
@@ -26,9 +26,13 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) else None
 
 
-async def store_fixes(db: AsyncSession, camera: Camera, fixes: list[dict[str, Any]], sent_by: str) -> int:
-    if camera.kind not in location.MOBILE:
-        raise ValueError("Only mobile cameras send live GPS.")
+async def store_fixes(db: AsyncSession, camera: Camera | None, fixes: list[dict[str, Any]], sent_by: str,
+                      vehicle: Vehicle | None = None) -> int:
+    """Readings for one mobile camera, or for a vehicle (then shared by all its cameras)."""
+    if vehicle is None and camera is not None and camera.vehicle_id:
+        vehicle = await db.get(Vehicle, camera.vehicle_id)
+    if vehicle is None and (camera is None or camera.kind not in location.MOBILE):
+        raise ValueError("Only mobile cameras and patrol vehicles send live GPS.")
     n = 0
     now = datetime.now(UTC)
     for f in fixes[:MAX_FIXES]:
@@ -38,19 +42,24 @@ async def store_fixes(db: AsyncSession, camera: Camera, fixes: list[dict[str, An
             continue
         if at.tzinfo is None or abs((now - at).total_seconds()) > 7 * 86400 or not location.valid_point(f.get("lat"), f.get("lon")):
             continue
-        db.add(GpsFix(camera_id=camera.id, at=at, lat=float(f["lat"]), lon=float(f["lon"]),
+        db.add(GpsFix(camera_id=None if vehicle else camera.id, vehicle_id=vehicle.id if vehicle else None, at=at, lat=float(f["lat"]), lon=float(f["lon"]),
                       accuracy_m=_num(f.get("accuracy_m")), speed_kmh=_num(f.get("speed_kmh")),
                       heading_deg=_num(f.get("heading_deg")), received_at=now, sent_by=sent_by[:64]))
         n += 1
-    camera.health = {**(camera.health or {}), "gps_last_at": max((str(f.get("at")) for f in fixes), default=None)}
+    last = max((str(f.get("at")) for f in fixes), default=None)
+    cams = [camera] if vehicle is None else list((await db.execute(
+        select(Camera).where(Camera.vehicle_id == vehicle.id))).scalars())
+    for c in cams:
+        c.health = {**(c.health or {}), "gps_last_at": last}
     await db.commit()
     return n
 
 
-async def fix_for(db: AsyncSession, camera_id: str, at: datetime) -> dict[str, Any] | None:
+async def fix_for(db: AsyncSession, camera: Camera, at: datetime) -> dict[str, Any] | None:
     """The stored reading nearest the frame's time, within location.MAX_GAP_S."""
     gap = timedelta(seconds=location.MAX_GAP_S)
-    rows = (await db.execute(select(GpsFix).where(GpsFix.camera_id == camera_id, GpsFix.at.between(at - gap, at + gap))
+    who = GpsFix.vehicle_id == camera.vehicle_id if camera.vehicle_id else GpsFix.camera_id == camera.id
+    rows = (await db.execute(select(GpsFix).where(who, GpsFix.at.between(at - gap, at + gap))
                              .order_by(func.abs(func.extract("epoch", GpsFix.at - at))).limit(1))).scalars().all()
     if not rows:
         return None
