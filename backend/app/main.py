@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import auth, cases, evidence, ingest, reference, results
+from app.api.v1 import audit_log, auth, cases, evidence, ingest, officers, owners, patrol, reference, reports, results, settings as settings_routes
 from app.config import settings
 from app.core import crypto
 from app.services.cases import CaseError
@@ -35,8 +35,10 @@ app = FastAPI(title=settings.product_name, version="0.1.0", lifespan=lifespan,
               docs_url="/api/docs" if settings.environment == "development" else None, redoc_url=None,
               openapi_url="/api/openapi.json" if settings.environment == "development" else None)
 
-for module in (auth, ingest, cases, evidence, reference, results):
+for module in (auth, ingest, cases, evidence, reference, results, reports, patrol, officers, settings_routes, audit_log, owners):
     app.include_router(module.router, prefix=settings.api_v1_prefix)
+app.include_router(reports.public, prefix=settings.api_v1_prefix)
+app.include_router(owners.public, prefix=settings.api_v1_prefix)
 
 
 @app.exception_handler(CaseError)

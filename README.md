@@ -39,3 +39,15 @@ cd ../frontend && npm install && npm run dev   # http://localhost:5174
 
 Outside development the backend refuses to start without `PII_ENCRYPTION_KEY`, a strong
 `SESSION_SECRET` and `INGEST_TOKEN`, and `COOKIE_SECURE=true`. See `backend/.env.example`.
+
+## Who sees what
+
+| Role | Can |
+|---|---|
+| Reviewer | Decide camera cases, citizen reports and appeals in their zone |
+| Supervisor | Same, plus the patrol plan and the officer list for their district |
+| Administrator | Create and manage officers in their area. Does not decide cases |
+| State administrator | Also government connections, modules, warning period, pilot/control areas |
+| Auditor | Read everything in their area, including the audit log. Changes nothing |
+
+Public pages: `/report` (citizen report → warning), `/report/status`, `/challan` (see, pay or appeal).

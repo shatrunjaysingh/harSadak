@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # --- Vision service ---
     #: The vision service sends detections with this bearer token.
     ingest_token: str = "dev-ingest-token"
+    #: YuNet face model, used to blur faces in citizen uploads before they are stored.
+    face_model_path: Path = Path(__file__).resolve().parents[2] / "vision" / "models" / "face_detection_yunet_2023mar.onnx"
+    #: Citizen uploads per address per hour.
+    report_limit_per_hour: int = 5
 
     # --- Indicus (language work: notices, appeals, certificates, helpline) ---
     #: Empty base URL means Indicus is not connected; fixed templates are used.

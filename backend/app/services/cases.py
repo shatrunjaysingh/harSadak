@@ -20,13 +20,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core import audit, crypto, scope
+from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES, REJECT_REASONS
 from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
-from app.services import challan_pdf, evidence_store, vehicle_registry
+from app.services import challan_pdf, evidence_store, integrations, vehicle_registry
 
-DECIDERS = {"reviewer", "supervisor"}
-CLOSED = {"approved", "rejected", "challan_issued"}
+CLOSED = {"approved", "rejected", "challan_issued", "warning_issued"}
 _NUMBER_LOCK = 7_400_212
 
 
@@ -132,7 +131,7 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
 async def _check_plate(db: AsyncSession, case: Case, plate: str, *, source: str,
                        actor: tuple[str, str]) -> VehicleLookup:
     plate = vehicle_registry.normalise(plate)
-    reg = await vehicle_registry.lookup(plate)
+    reg = await vehicle_registry.lookup(plate, (await integrations.get(db, "vahan")).mode)
     found, src = reg.found, reg.source
     lk = VehicleLookup(case_id=case.id, plate=plate, found=found, vehicle=reg.vehicle, source=src,
                        owner_encrypted=crypto.encrypt_json(reg.owner) if reg.owner else None)
@@ -148,6 +147,8 @@ async def _check_plate(db: AsyncSession, case: Case, plate: str, *, source: str,
 
 
 async def set_plate(db: AsyncSession, case: Case, plate: str, officer: Officer) -> VehicleLookup:
+    if not rbac.can(officer.role, rbac.Permission.CASE_DECIDE):
+        raise CaseError("Your role cannot work on cases.")
     if case.status in CLOSED:
         raise CaseError("This case is already decided.")
     if not vehicle_registry.looks_valid(plate):
@@ -159,7 +160,7 @@ async def set_plate(db: AsyncSession, case: Case, plate: str, officer: Officer) 
 
 async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: str, reason_code: str | None,
                  reason_text: str | None, vehicle_match_confirmed: bool, evidence_seen: list[str]) -> Case:
-    if officer.role not in DECIDERS:
+    if not rbac.can(officer.role, rbac.Permission.CASE_DECIDE):
         raise CaseError("Your role cannot decide cases.")
     if decision not in {"approve", "reject", "more_evidence"}:
         raise CaseError("Unknown decision.")
@@ -194,7 +195,13 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
                        detail={"case": case.number, "officer": officer.username, "badge": officer.badge_no,
                                "reason": reason_code, "evidence": hashes, "plate": dec.plate_confirmed})
     if decision == "approve":
-        await _make_challan(db, case, officer, dec, lk)
+        from app.services import workflow  # here: workflow imports this module's neighbours
+
+        if await workflow.in_warning_period(db, case.observed_at):
+            await workflow.camera_warning(db, case, officer)
+        else:
+            ch = await _make_challan(db, case, officer, dec, lk)
+            await workflow.after_challan(db, case, ch)
     await db.commit()
     return await get_case(db, case.id)
 

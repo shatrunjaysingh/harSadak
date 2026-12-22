@@ -34,16 +34,19 @@ def check_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(test.hex(), dk)
 
 
-def make_session_token(officer_id: str) -> str:
+def make_session_token(officer_id: str, version: int = 1) -> str:
     now = datetime.now(UTC)
-    return jwt.encode({"sub": officer_id, "iat": now, "exp": now + timedelta(hours=settings.session_hours)},
+    return jwt.encode({"sub": officer_id, "v": version, "iat": now,
+                       "exp": now + timedelta(hours=settings.session_hours)},
                       settings.session_secret, algorithm="HS256")
 
 
-def read_session_token(token: str) -> str | None:
+def read_session_token(token: str) -> tuple[str, int] | None:
+    """(officer id, session version), or None if the token is bad or expired."""
     try:
-        return jwt.decode(token, settings.session_secret, algorithms=["HS256"])["sub"]
-    except (jwt.PyJWTError, KeyError):
+        claims = jwt.decode(token, settings.session_secret, algorithms=["HS256"])
+        return claims["sub"], int(claims.get("v", 0))
+    except (jwt.PyJWTError, KeyError, ValueError):
         return None
 
 

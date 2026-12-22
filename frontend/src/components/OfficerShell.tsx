@@ -1,19 +1,25 @@
 "use client";
 
-import { BarChart3, ListChecks, LogOut, MapPinned } from "lucide-react";
+import { BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Settings, Shuffle } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { Mark } from "@/components/Logo";
-import { PRODUCT_NAME, api, type Area, type Officer } from "@/lib/api";
+import { PRODUCT_NAME, ROLE_NAME, api, can, type Area, type Officer } from "@/lib/api";
 
 type Ctx = { officer: Officer; areas: Area[]; area: string; setArea: (a: string) => void };
 const OfficerContext = createContext<Ctx | null>(null);
 export const useOfficer = () => useContext(OfficerContext)!;
 
+// Shown by permission, never by role name: the Indicus pattern. The server enforces
+// the same permissions; hiding a link is only so nobody is offered a closed door.
 const NAV = [
-  { href: "/cases", label: "Cases", icon: ListChecks },
-  { href: "/results", label: "Results", icon: BarChart3 },
+  { href: "/cases", label: "Camera cases", icon: ListChecks, perm: "case:read" },
+  { href: "/reports", label: "Citizen reports", icon: Inbox, perm: "report:read" },
+  { href: "/appeals", label: "Appeals", icon: Gavel, perm: "case:read" },
+  { href: "/patrol", label: "Patrol plan", icon: Shuffle, perm: "patrol:read" },
+  { href: "/results", label: "Results", icon: BarChart3, perm: "results:read" },
+  { href: "/admin", label: "Administration", icon: Settings, perm: "officer:read" },
 ];
 
 const LEVEL: Record<string, string> = { state: "State", district: "District", zone: "Zone" };
@@ -35,6 +41,10 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
       .me()
       .then(async (o) => {
         setOfficer(o);
+        if (o.must_change_password) {
+          if (path !== "/account") router.replace("/account");
+          return;
+        }
         setAreas(await api.areas());
         // The filter is kept for this tab only, and holds an area code, nothing personal.
         setAreaState(sessionStorage.getItem("area") ?? "");
@@ -95,7 +105,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav className="mt-4 flex flex-col gap-0.5 px-3">
-            {NAV.map(({ href, label, icon: Icon }) => {
+            {NAV.filter((n) => !officer.must_change_password && (can(officer, n.perm) || (n.perm === "officer:read" && can(officer, "integration:write")))).map(({ href, label, icon: Icon }) => {
               const on = path.startsWith(href);
               return (
                 <Link
@@ -115,7 +125,11 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             <div style={{ color: "var(--sidebar-muted)" }}>
               {officer.designation} · {officer.badge_no}
             </div>
-            <button onClick={signOut} className="mt-3 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
+            <div style={{ color: "var(--sidebar-muted)" }}>{ROLE_NAME[officer.role] ?? officer.role}</div>
+            <Link href="/account" className="mt-3 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
+              <KeyRound size={13} /> Password
+            </Link>
+            <button onClick={signOut} className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
               <LogOut size={13} /> Sign out
             </button>
           </div>

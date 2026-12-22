@@ -1,0 +1,146 @@
+"""Turning tracks into violations. Each rule needs the same thing seen over several
+frames, never one lucky still, and keeps the clearest frame as evidence.
+
+- Triple riding: 3+ people on one motorcycle in enough of the frames it was seen.
+- Wrong side: a vehicle's whole track moves against its lane's direction.
+- No helmet: a rider whose head the helmet classifier calls bare over several frames.
+  Off until a helmet model is installed (see helmet.py); never guessed.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .detector import Det
+from .tracker import Track
+
+MOTOR = {"motorcycle", "car", "bus", "truck"}
+
+
+@dataclass
+class Lane:
+    polygon: list[tuple[float, float]]
+    direction: tuple[float, float]  # the legal direction of travel, in image coordinates
+
+    def contains(self, p: tuple[float, float]) -> bool:
+        x, y = p
+        inside = False
+        pts = self.polygon
+        for i in range(len(pts)):
+            (x1, y1), (x2, y2) = pts[i], pts[i - 1]
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-9) + x1:
+                inside = not inside
+        return inside
+
+
+@dataclass
+class Violation:
+    violation: str
+    track_id: int
+    confidence: float
+    frame_index: int
+    boxes: list[dict]
+    evidence: "np.ndarray | None" = None  # the frame, faces already blurred
+    extra: dict = field(default_factory=dict)
+
+
+def riders_of(moto: Det | Track, people: list[Det]) -> list[Det]:
+    """People sitting on this motorcycle: feet within its width, body over its top half."""
+    x1, y1, x2, y2 = moto.box
+    w, h = x2 - x1, y2 - y1
+    out = []
+    for p in people:
+        px1, py1, px2, py2 = p.box
+        cx = (px1 + px2) / 2
+        if not (x1 - 0.15 * w <= cx <= x2 + 0.15 * w):
+            continue
+        if not (y1 - 0.1 * h <= py2 <= y2 + 0.15 * h):
+            continue
+        if py1 > y1 + 0.5 * h:  # a person whose top is below the seat is not on it
+            continue
+        # most of the person's width over the bike
+        overlap = max(0.0, min(px2, x2 + 0.1 * w) - max(px1, x1 - 0.1 * w))
+        if overlap < 0.5 * (px2 - px1):
+            continue
+        out.append(p)
+    return out
+
+
+def box_dict(d: Det | Track, label: str | None = None, score: float | None = None) -> dict:
+    return {"label": label or d.label, "box": [round(v) for v in d.box],
+            "score": round(score if score is not None else getattr(d, "score", 1.0), 3)}
+
+
+class Rules:
+    def __init__(self, lanes: list[Lane], frame_h: int, helmet=None, min_frames: int = 4) -> None:
+        self.lanes, self.frame_h, self.helmet, self.min_frames = lanes, frame_h, helmet, min_frames
+
+    def observe(self, frame_no: int, frame_blurred_fn, tracks: list[Track], dets: list[Det], raw_frame) -> None:
+        """Called every processed frame with the tracks seen in it."""
+        people = [d for d in dets if d.label == "person"]
+        for t in tracks:
+            if t.label in MOTOR and len(t.history) % 5 == 1:  # a recent frame, for wrong side
+                t.data["best_any"] = (frame_no, frame_blurred_fn(), [box_dict(t)])
+            if t.label != "motorcycle":
+                continue
+            riders = riders_of(t, people)
+            seen = t.data.setdefault("riders", [])
+            seen.append(len(riders))
+            if self.helmet is not None:
+                bare = t.data.setdefault("bare", [])
+                bare.append(max((self.helmet.p_bare(raw_frame, r) for r in riders), default=0.0))
+            score = len(riders) + (max(t.data.get("bare", [0])[-1:] or [0]))
+            if score >= t.data.get("best_score", -1):
+                t.data["best_score"] = score
+                boxes = [box_dict(t, score=1.0)] + [box_dict(r, "person") for r in riders]
+                t.data["best"] = (frame_no, frame_blurred_fn(), boxes)
+
+    def finish(self, t: Track) -> list[Violation]:
+        """Called once when a track ends."""
+        out: list[Violation] = []
+        n = len(t.history)
+        if n < self.min_frames:
+            return out
+        best = t.data.get("best")
+        if t.label == "motorcycle" and best:
+            counts = np.array(t.data.get("riders", []))
+            three = (counts >= 3).sum()
+            if three >= max(3, 0.4 * len(counts)):
+                out.append(Violation("triple_riding", t.id, round(min(0.99, three / len(counts)), 3),
+                                     best[0], best[2], best[1], {"max_riders": int(counts.max())}))
+            bare = t.data.get("bare")
+            if bare:
+                b = np.array(bare)
+                hits = (b >= 0.7).sum()
+                if hits >= 3:
+                    out.append(Violation("no_helmet", t.id, round(float(np.median(b[b >= 0.7])), 3),
+                                         best[0], best[2], best[1]))
+        if t.label in MOTOR and self.lanes:
+            v = self.wrong_side(t)
+            if v:
+                out.append(v)
+        return out
+
+    def wrong_side(self, t: Track) -> Violation | None:
+        centres = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for _, b in t.history]
+        votes = [next((i for i, lane in enumerate(self.lanes) if lane.contains(c)), None) for c in centres]
+        votes = [v for v in votes if v is not None]
+        if len(votes) < self.min_frames:
+            return None
+        lane = self.lanes[max(set(votes), key=votes.count)]
+        dx, dy = centres[-1][0] - centres[0][0], centres[-1][1] - centres[0][1]
+        dist = math.hypot(dx, dy)
+        if dist < 0.08 * self.frame_h:
+            return None
+        lx, ly = lane.direction
+        cos = (dx * lx + dy * ly) / (dist * math.hypot(lx, ly) + 1e-9)
+        if cos > -0.7:
+            return None
+        best = t.data.get("best_any")
+        if not best:
+            return None
+        return Violation("wrong_side", t.id, round(min(0.99, -cos), 3), best[0], best[2], best[1],
+                         {"moved_px": round(dist), "against_lane_cos": round(cos, 3)})

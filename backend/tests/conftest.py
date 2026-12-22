@@ -71,7 +71,8 @@ async def world():
         db.add(Camera(id=f"CAM-{s}-2", name="cam 2", place="Zone 2 place", jurisdiction_path=z2, lanes=lanes))
         people = {}
         for key, role, path in (("z1", "reviewer", z1), ("z2", "reviewer", z2), ("sup", "supervisor", dist),
-                                ("admin", "admin", st)):
+                                ("admin", "state_admin", st), ("dadmin", "admin", dist), ("z1b", "reviewer", z1),
+                                ("auditor", "auditor", dist)):
             o = Officer(username=f"{key}.{s.lower()}", full_name=f"Officer {key}", designation="SI",
                         badge_no=f"B-{key}", role=role, jurisdiction_path=path,
                         password_hash=hash_password(PASSWORD))

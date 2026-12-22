@@ -49,7 +49,15 @@ def _records() -> dict[str, dict[str, Any]]:
     return {normalise(r["plate"]): r for r in json.loads(SAMPLE.read_text())}
 
 
-async def lookup(plate: str) -> Registration:
+class RegistryUnavailable(RuntimeError):
+    pass
+
+
+async def lookup(plate: str, mode: str = "sample") -> Registration:
+    """mode comes from the VAHAN connection in Settings. Live VAHAN is not built yet:
+    it needs NIC's access agreement and their API specification."""
+    if mode != "sample":
+        raise RegistryUnavailable("Live VAHAN lookups are not available yet. Switch VAHAN to sample in Settings.")
     rec = _records().get(normalise(plate))
     if rec is None:
         return Registration(False, None, None, "sample")

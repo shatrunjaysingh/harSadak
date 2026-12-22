@@ -339,3 +339,34 @@ Sources: [Sarvam speech-to-text docs](https://docs.sarvam.ai/api/getting-started
 - **Phase 1:** take in detections from one existing camera vendor in Jharkhand; real officer review; export to NIC e-Challan (by file, then by API once the state grants access); citizen helpline on WhatsApp and voice through Indicus.
 - **Phase 2:** random patrol planner using IRAD crash data.
 - **Phase 3:** HarSadak Vision on 20–50 police vehicles.
+
+## The workflow, as built (Dec 2026)
+
+The six steps from the government deck, and what each does today.
+
+| Step | What happens | Live once |
+|---|---|---|
+| 1 Detect | The vision service (YOLOX + tracker + rules) posts a case with blurred evidence frames | Fine-tuned Indian models; camera feeds via ICCC |
+| 2 Check plate | The officer types the plate; it is checked against VAHAN make and colour | VAHAN API access (sample records until then) |
+| 3 Officer decides | Approve or reject, by name, after viewing every frame | Now |
+| 4 e-Challan | Queued in the outbox for NIC with the evidence hash. **During the warning period a warning is sent instead** | NIC onboarding as an e-Challan source |
+| 5 Notice | Hindi + English SMS queued. Indicus may word it, but never sees a name or plate | DLT-registered SMS sender |
+| 6 Pay or appeal | `/challan`: number **and** plate open it, blurred evidence, pay link, appeal. An officer who did not approve decides | Now (payment stays on Parivahan) |
+
+Nothing is ever sent until its connection is switched to live in Administration → Government connections. Until then the message waits in the outbox; none are dropped.
+
+## Accounts and permissions (the Indicus pattern)
+
+- One installation per state, with **no workspaces**. Areas (state → district → zone) do the isolation: every query is limited to the officer's area, and anything outside it returns "not found".
+- Roles: viewer, reviewer, supervisor, administrator, state administrator, auditor. Pages and endpoints check permissions, never role names.
+- Nobody can give a role above their own, work outside their area, or edit their own account. Administrators do not decide cases (separation of duties).
+- Temporary passwords are shown once, and the officer must choose their own at first sign-in. A reset, role change or deactivation ends every open session.
+- Secrets for connections are encrypted and never returned.
+
+## Measuring results
+
+Administrators mark areas as pilot or control, with a start date, and load monthly IRAD crash counts (CSV). Results shows how deaths changed in pilot areas against control areas, and how many challans were cancelled on appeal.
+
+## Random patrol and buses
+
+The patrol plan is a daily random draw of sites, weighted by deaths (Queensland Random Road Watch). It cannot be predicted from earlier days. Bus-mounted cameras (Hayden AI) use the same ingest path. Each bus is a "camera" whose area is the depot's district. This is planned and not yet built.

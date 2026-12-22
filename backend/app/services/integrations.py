@@ -1,0 +1,188 @@
+"""Connections to government systems and services.
+
+Each connection is described here: what it is for, which modes it has, and which
+fields the state must supply. "live" for a government system can only work once the
+state has an agreement with the system's owner (NIC, MoRTH, the Smart City SPV) and
+the access details; until then the test says so plainly instead of pretending.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.core import audit, crypto
+from app.models import FeatureSetting, Integration, Officer
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    label: str
+    hint: str = ""
+
+
+@dataclass(frozen=True)
+class Connector:
+    key: str
+    name: str
+    owner: str
+    purpose: str
+    modes: tuple[str, ...]
+    default_mode: str
+    fields: tuple[Field, ...] = ()
+    secret_label: str | None = None
+    #: What a state needs to obtain before "live" can work.
+    needs: str = ""
+    accepts_file: bool = False
+
+
+CONNECTORS: dict[str, Connector] = {c.key: c for c in [
+    Connector("vahan", "Vehicle registration (VAHAN)", "MoRTH / NIC",
+              "Looks up the registered vehicle and owner for a number plate.",
+              ("sample", "live"), "sample",
+              (Field("base_url", "API address", "Given by NIC with the access agreement"),
+               Field("client_id", "Client ID")),
+              "API key", "A data-sharing agreement with MoRTH/NIC for VAHAN, through the state Transport Department."),
+    Connector("echallan", "e-Challan (NIC)", "MoRTH / NIC",
+              "Sends approved challans into the national e-Challan system, where they are served and paid.",
+              ("off", "live"), "off",
+              (Field("base_url", "API address"), Field("state_code", "State code", "e.g. JH"),
+               Field("department_code", "Department code")),
+              "API key", "Onboarding with NIC as an approved e-Challan source for the state."),
+    Connector("iccc", "City CCTV control centre (ICCC / ITMS)", "Smart City SPV / Police",
+              "Brings video from existing city cameras to the detection service.",
+              ("off", "live"), "off",
+              (Field("vms_url", "Video management system address", "RTSP or the VMS's API"),
+               Field("username", "Username")),
+              "Password", "Permission from the Smart City SPV or Police to read camera feeds or recordings."),
+    Connector("irad", "Crash data (IRAD / eDAR)", "MoRTH / IIT Madras",
+              "Crash locations, used to weight the patrol plan towards black spots.",
+              ("off", "file", "live"), "file",
+              (Field("base_url", "API address"),), "API key",
+              "IRAD API access through the state Police. Until then, load an IRAD export as a CSV file.",
+              accepts_file=True),
+    Connector("sms", "SMS gateway (DLT registered)", "Telecom operator / NIC SMS",
+              "Sends warnings and challan notices to vehicle owners.",
+              ("off", "live"), "off",
+              (Field("provider_url", "Gateway address"), Field("sender_id", "Sender ID", "6 letters, DLT approved"),
+               Field("dlt_entity_id", "DLT entity ID"), Field("warning_template_id", "DLT template ID: warning"),
+               Field("challan_template_id", "DLT template ID: challan")),
+              "API key", "A DLT-registered sender ID and templates in the department's name."),
+    Connector("indicus", "Indicus AI platform", "IndicusAI",
+              "Agent work: wording notices in Hindi and English, summaries, and later voice calls in Indian languages.",
+              ("off", "live"), "off",
+              (Field("base_url", "Indicus address", "e.g. https://indicus-ai.com"), Field("workspace_id", "Workspace ID"),
+               Field("notice_agent_id", "Notice agent ID")),
+              "API key", "An Indicus workspace and API key. Officers never sign in to Indicus."),
+]}
+
+FEATURES: dict[str, tuple[str, str, bool]] = {
+    "citizen_reports": ("Citizen reports", "The public page where people send photos and videos. Warnings only.", True),
+    "patrol_plan": ("Random patrol plan", "Daily random posting of mobile cameras for supervisors.", True),
+    "indicus_notices": ("Notices worded by Indicus",
+                        "Indicus writes owner messages; without it the standard wording is used.", True),
+}
+
+
+async def get(db: AsyncSession, key: str) -> Integration:
+    row = await db.get(Integration, key)
+    if row is None:
+        c = CONNECTORS[key]
+        row = Integration(key=key, mode=c.default_mode, config={})
+        # Phase 0 keeps Indicus details in the environment too; they count until set here.
+        if key == "indicus" and settings.indicus_base_url:
+            row.mode = "live"
+            row.config = {"base_url": settings.indicus_base_url, "workspace_id": settings.indicus_workspace_id,
+                          "notice_agent_id": settings.indicus_notice_agent_id}
+            row.secret_encrypted = crypto.encrypt_json({"secret": settings.indicus_api_key})
+    return row
+
+
+def secret(row: Integration) -> str:
+    return crypto.decrypt_json(row.secret_encrypted)["secret"] if row.secret_encrypted else ""
+
+
+def view(row: Integration) -> dict[str, Any]:
+    c = CONNECTORS[row.key]
+    return {"key": c.key, "name": c.name, "owner": c.owner, "purpose": c.purpose, "modes": list(c.modes),
+            "mode": row.mode, "fields": [{"key": f.key, "label": f.label, "hint": f.hint} for f in c.fields],
+            "config": {f.key: row.config.get(f.key, "") for f in c.fields}, "secret_label": c.secret_label,
+            # Never the secret itself, not even masked: only whether one is set.
+            "secret_set": bool(row.secret_encrypted), "needs": c.needs, "accepts_file": c.accepts_file,
+            "last_test_at": row.last_test_at.isoformat() if row.last_test_at else None,
+            "last_test_ok": row.last_test_ok, "last_test_message": row.last_test_message}
+
+
+async def save(db: AsyncSession, actor: Officer, key: str, *, mode: str, config: dict[str, str],
+               secret_value: str | None) -> Integration:
+    c = CONNECTORS[key]
+    if mode not in c.modes:
+        raise ValueError("That mode is not available for this connection.")
+    row = await get(db, key)
+    allowed = {f.key for f in c.fields}
+    row.mode = mode
+    row.config = {k: str(v).strip()[:300] for k, v in config.items() if k in allowed}
+    if secret_value:
+        row.secret_encrypted = crypto.encrypt_json({"secret": secret_value})
+    row.updated_by_id = actor.id
+    db.add(row)
+    await audit.record(db, actor_type="officer", actor_id=str(actor.id), action="integration.updated",
+                       record_type="integration", record_id=key,
+                       detail={"mode": mode, "fields": sorted(row.config), "secret_changed": bool(secret_value),
+                               "officer": actor.full_name})
+    await db.commit()
+    return row
+
+
+async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
+    row = await get(db, key)
+    c = CONNECTORS[key]
+    ok, msg = False, ""
+    if row.mode in ("off",):
+        ok, msg = False, "Switched off."
+    elif row.mode == "sample":
+        ok, msg = True, "Using the built-in sample records. No real data."
+    elif row.mode == "file":
+        ok, msg = True, "Load a file below. No live connection is used."
+    elif key == "indicus":
+        url = row.config.get("base_url", "").rstrip("/")
+        if not url or not row.secret_encrypted:
+            ok, msg = False, "Enter the address and API key."
+        else:
+            try:
+                r = httpx.get(f"{url}/api/health", timeout=8)
+                ok, msg = r.status_code == 200, f"Indicus answered {r.status_code}."
+            except httpx.HTTPError as e:
+                ok, msg = False, f"Could not reach Indicus ({type(e).__name__})."
+    else:
+        # No government API is called until the state has the agreement and the
+        # client for it has been built and tested against NIC's sandbox.
+        ok, msg = False, f"Live connection not available yet. Needed first: {c.needs}"
+    row.last_test_at, row.last_test_ok, row.last_test_message = datetime.now(UTC), ok, msg[:300]
+    db.add(row)
+    await audit.record(db, actor_type="officer", actor_id=str(actor.id), action="integration.tested",
+                       record_type="integration", record_id=key, detail={"ok": ok, "officer": actor.full_name})
+    await db.commit()
+    return row
+
+
+async def feature_on(db: AsyncSession, key: str) -> bool:
+    row = await db.get(FeatureSetting, key)
+    return FEATURES[key][2] if row is None else row.enabled
+
+
+async def set_feature(db: AsyncSession, actor: Officer, key: str, enabled: bool) -> None:
+    if key not in FEATURES:
+        raise ValueError("Unknown module.")
+    row = await db.get(FeatureSetting, key) or FeatureSetting(key=key, enabled=enabled)
+    row.enabled, row.updated_by_id = enabled, actor.id
+    db.add(row)
+    await audit.record(db, actor_type="officer", actor_id=str(actor.id), action="feature.updated",
+                       record_type="feature", record_id=key, detail={"enabled": enabled, "officer": actor.full_name})
+    await db.commit()

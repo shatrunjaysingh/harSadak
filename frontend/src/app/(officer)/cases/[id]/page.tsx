@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { EvidenceFrame } from "@/components/EvidenceFrame";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, api, challanUrl, type CaseDetail } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, api, challanUrl, reportsApi, type CaseDetail } from "@/lib/api";
 import { BAND_BADGE, STATUS_BADGE, when } from "@/lib/format";
 
 const OPEN = new Set(["needs_plate", "ready_for_review", "more_evidence"]);
@@ -14,7 +14,7 @@ const OPEN = new Set(["needs_plate", "ready_for_review", "more_evidence"]);
 const ACTION: Record<string, string> = {
   "case.created": "Case created from a detection",
   "case.detection_added": "Another frame added",
-  "case.plate_set": "Plate entered and checked",
+  "case.plate_checked": "Plate checked against the registry",
   "evidence.viewed": "Evidence opened",
   "case.approve": "Approved",
   "case.reject": "Rejected",
@@ -83,6 +83,7 @@ export default function CasePage() {
           </div>
 
           <PlateCard c={c} editable={canDecide} onDone={load} />
+          <Checks c={c} />
 
           {canDecide ? (
             <DecisionCard c={c} reasons={reasons} onDone={load} />
@@ -120,6 +121,55 @@ function collapse(history: CaseDetail["history"]) {
     else out.push({ h, times: 1 });
   }
   return out;
+}
+
+const FLAG: Record<string, string> = {
+  insurance_expired: "Insurance had expired on that day",
+  puc_expired: "Pollution certificate (PUC) had expired on that day",
+};
+
+/** What the registry says about this vehicle beyond this case. Counts only. */
+function Checks({ c }: { c: CaseDetail }) {
+  const h = c.vehicle_history;
+  if (!h && c.flags.length === 0) return null;
+  return (
+    <div className="card p-4">
+      <div className="label">Vehicle record</div>
+      {h && (
+        <p className="text-sm2">
+          {h.earlier_cases === 0 && h.warnings === 0 ? (
+            "No earlier cases or warnings for this vehicle."
+          ) : (
+            <>
+              <span className="font-medium">Repeat:</span> {h.earlier_cases} earlier case{h.earlier_cases === 1 ? "" : "s"} ({h.challans} challan
+              {h.challans === 1 ? "" : "s"}), {h.warnings} citizen-report warning{h.warnings === 1 ? "" : "s"}, across the state.
+            </>
+          )}
+        </p>
+      )}
+      {c.flags.map((f) => (
+        <p key={f} className="mt-1 text-sm2" style={{ color: "var(--warning)" }}>{FLAG[f] ?? f}</p>
+      ))}
+      {c.flags.length > 0 && <p className="mt-1 text-xs2 text-muted">Separate offences. They are not added to this challan.</p>}
+    </div>
+  );
+}
+
+function Notice({ caseId }: { caseId: string }) {
+  const [n, setN] = useState<{ text: string; source: string } | null>(null);
+  useEffect(() => {
+    reportsApi.notice(caseId).then(setN, () => {});
+  }, [caseId]);
+  if (!n) return null;
+  return (
+    <>
+      <div className="label mt-4">Message to the owner</div>
+      <p className="rounded-md p-3 text-sm2" style={{ background: "var(--raised)" }}>{n.text}</p>
+      <p className="mt-1 text-xs2 text-muted">
+        {n.source === "indicus" ? "Worded by Indicus." : "Standard wording."} Name and number are filled in only when it is sent. Sending comes in the next phase.
+      </p>
+    </>
+  );
 }
 
 function PlateCard({ c, editable, onDone }: { c: CaseDetail; editable: boolean; onDone: () => void }) {
@@ -292,6 +342,7 @@ function Outcome({ c, reasons }: { c: CaseDetail; reasons: Record<string, string
           <FileText size={15} /> Open challan {c.challan.number}{c.challan.demo ? " (demo)" : ""}
         </a>
       )}
+      {c.challan && <Notice caseId={c.id} />}
     </div>
   );
 }

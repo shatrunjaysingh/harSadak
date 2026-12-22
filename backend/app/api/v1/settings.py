@@ -1,0 +1,169 @@
+"""Administration: government connections and modules. State administrators only."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from app.api.deps import CurrentOfficer, DbSession, require
+from app.core import audit, scope
+from app.core.rbac import Permission
+from app.models import Jurisdiction, OutboxMessage
+from app.services import data_import, integrations
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+integration_admin = [Depends(require(Permission.INTEGRATION_WRITE))]
+
+
+@router.get("/integrations", dependencies=integration_admin)
+async def list_integrations(db: DbSession) -> list[dict[str, Any]]:
+    return [integrations.view(await integrations.get(db, k)) for k in integrations.CONNECTORS]
+
+
+class IntegrationIn(BaseModel):
+    mode: str
+    config: dict[str, str] = {}
+    secret: str | None = Field(None, max_length=500)
+
+
+def _known(key: str) -> None:
+    if key not in integrations.CONNECTORS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown connection.")
+
+
+@router.put("/integrations/{key}", dependencies=integration_admin)
+async def save_integration(key: str, body: IntegrationIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    _known(key)
+    try:
+        row = await integrations.save(db, officer, key, mode=body.mode, config=body.config, secret_value=body.secret)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+    return integrations.view(row)
+
+
+@router.post("/integrations/{key}/test", dependencies=integration_admin)
+async def test_integration(key: str, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    _known(key)
+    return integrations.view(await integrations.test(db, officer, key))
+
+
+@router.post("/integrations/irad/import", dependencies=integration_admin)
+async def import_irad(file: Annotated[UploadFile, File()], db: DbSession, officer: CurrentOfficer) -> dict[str, int]:
+    data = await file.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The file is larger than 5 MB.")
+    try:
+        return await data_import.patrol_sites_from_csv(db, officer, data)
+    except data_import.ImportError_ as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+
+
+@router.get("/features")
+async def list_features(db: DbSession, officer: CurrentOfficer) -> list[dict[str, Any]]:
+    """Readable by every officer (the screens hide what is off); changed by state admins."""
+    return [{"key": k, "label": label, "description": d, "enabled": await integrations.feature_on(db, k)}
+            for k, (label, d, _) in integrations.FEATURES.items()]
+
+
+class FeatureIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/features/{key}", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_feature(key: str, body: FeatureIn, db: DbSession, officer: CurrentOfficer) -> dict[str, bool]:
+    try:
+        await integrations.set_feature(db, officer, key, body.enabled)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
+    return {"enabled": body.enabled}
+
+
+@router.post("/integrations/irad/crash-import", dependencies=integration_admin)
+async def import_crashes(file: Annotated[UploadFile, File()], db: DbSession, officer: CurrentOfficer) -> dict[str, int]:
+    data = await file.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The file is larger than 5 MB.")
+    try:
+        return await data_import.crash_stats_from_csv(db, officer, data)
+    except data_import.ImportError_ as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+
+
+# --- rules -----------------------------------------------------------------------
+
+@router.get("/policies")
+async def get_policies(db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import workflow
+
+    end = await workflow.warning_period_end(db)
+    return {"warning_period_end": end.isoformat() if end else None,
+            "warning_period_active": end is not None and end >= date.today()}
+
+
+class PoliciesIn(BaseModel):
+    warning_period_end: date | None = None
+
+
+@router.put("/policies", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_policies(body: PoliciesIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import workflow
+
+    await workflow.set_policy(db, officer, "warning_period_end",
+                              body.warning_period_end.isoformat() if body.warning_period_end else None)
+    return await get_policies(db, officer)
+
+
+# --- areas: pilot and control, for measuring results ---------------------------------
+
+@router.get("/areas", dependencies=[Depends(require(Permission.OFFICER_READ))])
+async def list_areas(db: DbSession, officer: CurrentOfficer) -> list[dict[str, Any]]:
+    q = select(Jurisdiction).where(scope.visible(Jurisdiction.path, officer.jurisdiction_path)).order_by(Jurisdiction.path)
+    return [{"path": j.path, "name": j.name, "level": j.level, "programme": j.programme,
+             "programme_start": j.programme_start.isoformat() if j.programme_start else None}
+            for j in (await db.execute(q)).scalars()]
+
+
+class AreaIn(BaseModel):
+    programme: str
+    programme_start: date | None = None
+
+
+@router.put("/areas/{path:path}", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_area(path: str, body: AreaIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    j = await db.get(Jurisdiction, path)
+    if j is None or not scope.covers(officer.jurisdiction_path, path):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown area.")
+    if body.programme not in ("pilot", "control", "none"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose pilot, control or none.")
+    if body.programme != "none" and body.programme_start is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Give the date the programme starts.")
+    j.programme, j.programme_start = body.programme, body.programme_start
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="area.programme_set",
+                       record_type="feature", record_id=path,
+                       detail={"area": path, "mode": body.programme, "officer": officer.full_name})
+    await db.commit()
+    return {"path": j.path, "programme": j.programme,
+            "programme_start": j.programme_start.isoformat() if j.programme_start else None}
+
+
+# --- outbox ----------------------------------------------------------------------
+
+@router.get("/outbox", dependencies=integration_admin)
+async def outbox(db: DbSession) -> dict[str, Any]:
+    rows = (await db.execute(select(OutboxMessage.kind, OutboxMessage.status, func.count())
+                             .group_by(OutboxMessage.kind, OutboxMessage.status))).all()
+    notes = dict((await db.execute(select(OutboxMessage.kind, func.max(OutboxMessage.status_note))
+                                   .group_by(OutboxMessage.kind))).all())
+    return {"counts": [{"kind": k, "status": s, "count": n} for k, s, n in rows], "notes": notes}
+
+
+@router.post("/outbox/dispatch", dependencies=integration_admin)
+async def dispatch(db: DbSession) -> dict[str, int]:
+    from app.services import workflow
+
+    return await workflow.dispatch(db)

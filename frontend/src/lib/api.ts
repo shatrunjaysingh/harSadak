@@ -23,7 +23,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       const body = await res.json();
       message = typeof body.detail === "string" ? body.detail : message;
     } catch {}
-    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/") && !path.startsWith("/public/")) {
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
     }
     throw new ApiError(res.status, message);
@@ -37,8 +37,10 @@ export type Officer = {
   full_name: string;
   designation: string;
   badge_no: string;
-  role: "reviewer" | "supervisor" | "admin";
+  role: string;
   jurisdiction_path: string;
+  permissions: string[];
+  must_change_password: boolean;
 };
 
 export type CaseSummary = {
@@ -66,6 +68,8 @@ export type CaseDetail = Omit<CaseSummary, "detections"> & {
   lookup: null | { plate: string; found: boolean; vehicle: Record<string, string> | null; source: string; looked_up_at: string };
   decisions: { decision: string; reason_code: string | null; reason_text: string | null; officer: string; badge_no: string; decided_at: string }[];
   challan: null | { id: string; number: string; demo: boolean; pdf_sha256: string; issued_at: string };
+  vehicle_history: null | { earlier_cases: number; challans: number; warnings: number };
+  flags: string[];
   history: { seq: number; at: string; action: string; actor_type: string; detail: Record<string, unknown> }[];
 };
 
@@ -89,6 +93,7 @@ export type Results = {
   by_violation: Record<string, number>;
   reject_reasons: Record<string, number>;
   approval_rate: number | null;
+  cancelled_on_appeal: number;
 };
 
 export const api = {
@@ -97,6 +102,8 @@ export const api = {
     call<Officer>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => call<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   me: () => call<Officer>("/auth/me"),
+  changePassword: (current: string, next: string) =>
+    call<Officer>("/auth/password", { method: "POST", body: JSON.stringify({ current, new: next }) }),
   areas: () => call<Area[]>("/jurisdictions"),
   reference: () =>
     call<{ offences: Record<string, { label: string; label_hi: string; section: string; fine_inr: number }>; reject_reasons: Record<string, string> }>(
@@ -121,6 +128,91 @@ export const api = {
   results: (area?: string) => call<Results>(`/results${area ? `?area=${encodeURIComponent(area)}` : ""}`),
 };
 
+export type ReportSummary = {
+  id: string;
+  reference: string;
+  violation: string;
+  place: string;
+  jurisdiction_path: string;
+  observed_at: string;
+  created_at: string;
+  status: string;
+  media_kind: "photo" | "video";
+  plate: string | null;
+  frames: number;
+};
+
+export type ReportDetail = Omit<ReportSummary, "frames"> & {
+  offence: { label: string; label_hi: string };
+  frames: { id: string; sha256: string; faces_blurred: number }[];
+  original_sha256: string[];
+  vehicle: Record<string, string> | null;
+  reason_code: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  warning: null | { number: string; text: string; delivery: string };
+  reasons: Record<string, string>;
+};
+
+export type PatrolPlan = {
+  day: string;
+  area: string;
+  sites: number;
+  plan: { team: number; shift: string; window: string; stay_minutes: number; site: string; area: string; note: string }[];
+};
+
+export const reportsApi = {
+  list: (params: { status?: string; area?: string }) => {
+    const q = new URLSearchParams();
+    if (params.status) q.set("status", params.status);
+    if (params.area) q.set("area", params.area);
+    return call<ReportSummary[]>(`/reports${q.size ? `?${q}` : ""}`);
+  },
+  get: (id: string) => call<ReportDetail>(`/reports/${id}`),
+  plate: (id: string, plate: string) =>
+    call<{ plate: string; found: boolean; vehicle: Record<string, string> | null }>(`/reports/${id}/plate`, {
+      method: "POST",
+      body: JSON.stringify({ plate }),
+    }),
+  decide: (id: string, decision: "warn" | "not_actionable", reason_code?: string) =>
+    call<{ status: string; warning: string | null }>(`/reports/${id}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason_code }),
+    }),
+  frameUrl: (id: string, frameId: string) => `/api/v1/reports/${id}/frames/${frameId}`,
+  notice: (caseId: string) => call<{ text: string; source: string; delivery: string }>(`/cases/${caseId}/notice`),
+  patrol: (params: { day?: string; area?: string; teams?: number }) => {
+    const q = new URLSearchParams();
+    if (params.day) q.set("day", params.day);
+    if (params.area) q.set("area", params.area);
+    if (params.teams) q.set("teams", String(params.teams));
+    return call<PatrolPlan>(`/patrol/plan?${q}`);
+  },
+};
+
+/** No account: the public side. Nothing here sets or needs a cookie. */
+export const publicApi = {
+  areas: () => call<Area[]>("/public/areas"),
+  violations: () => call<Record<string, { label: string; label_hi: string }>>("/public/violations"),
+  submit: async (meta: Record<string, unknown>, files: File[]) => {
+    const form = new FormData();
+    form.set("meta", JSON.stringify(meta));
+    files.forEach((f) => form.append("files", f));
+    const res = await fetch("/api/v1/public/reports", { method: "POST", body: form, cache: "no-store" });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : "Could not send the report.");
+    return body as { reference: string; key: string; message: string };
+  },
+  status: (reference: string, key: string) =>
+    call<{ status: string; message: string }>("/public/reports/status", { method: "POST", body: JSON.stringify({ reference, key }) }),
+};
+
+export const REPORT_STATUS: Record<string, string> = {
+  submitted: "New",
+  warning_prepared: "Warning prepared",
+  not_actionable: "Not actionable",
+};
+
 export const evidenceUrl = (id: string) => `/api/v1/evidence/${id}`;
 export const challanUrl = (id: string) => `/api/v1/challans/${id}/pdf`;
 
@@ -137,6 +229,145 @@ export const STATUS_LABEL: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected",
   challan_issued: "Challan issued",
+  warning_issued: "Warning (warning period)",
 };
 
 export const PRODUCT_NAME = process.env.NEXT_PUBLIC_PRODUCT_NAME || "HarSadak";
+
+// --- administration (the Indicus /admin pattern) ------------------------------------
+
+export type OfficerRow = {
+  id: string;
+  username: string;
+  full_name: string;
+  designation: string;
+  badge_no: string;
+  role: string;
+  jurisdiction_path: string;
+  active: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string;
+};
+export type RoleRow = { role: string; label: string; permissions: string[]; grantable: boolean; state_only: boolean };
+export type IntegrationRow = {
+  key: string;
+  name: string;
+  owner: string;
+  purpose: string;
+  modes: string[];
+  mode: string;
+  fields: { key: string; label: string; hint: string }[];
+  config: Record<string, string>;
+  secret_label: string | null;
+  secret_set: boolean;
+  needs: string;
+  accepts_file: boolean;
+  last_test_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_message: string | null;
+};
+export type AreaRow = { path: string; name: string; level: string; programme: string; programme_start: string | null };
+export type AuditRow = { seq: number; at: string; action: string; actor_type: string; record_type: string; detail: Record<string, unknown> };
+export type AppealRow = {
+  id: string;
+  status: string;
+  reason_code: string;
+  reason: string;
+  statement: string;
+  created_at: string;
+  challan: string;
+  case_id: string;
+  case: string;
+  issued_by_me: boolean;
+  decided_by: string | null;
+  note: string | null;
+};
+export type Impact = {
+  areas: { path: string; name: string; programme: string; start: string; deaths_per_month_before: number; deaths_per_month_after: number | null; months_before: number; months_after: number }[];
+  pilot_change_pct: number | null;
+  control_change_pct: number | null;
+  difference_pct_points: number | null;
+  note: string;
+};
+
+async function upload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.set("file", file);
+  const res = await fetch(`/api/v1${path}`, { method: "POST", body: form, credentials: "same-origin", cache: "no-store" });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : "Upload failed.");
+  return body as T;
+}
+
+export const adminApi = {
+  officers: (area?: string) => call<OfficerRow[]>(`/officers${area ? `?area=${encodeURIComponent(area)}` : ""}`),
+  roles: () => call<RoleRow[]>("/officers/roles"),
+  createOfficer: (body: Record<string, string>) =>
+    call<OfficerRow & { temporary_password: string }>("/officers", { method: "POST", body: JSON.stringify(body) }),
+  updateOfficer: (id: string, body: Record<string, unknown>) =>
+    call<OfficerRow>(`/officers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  resetPassword: (id: string) => call<{ temporary_password: string }>(`/officers/${id}/reset-password`, { method: "POST" }),
+  integrations: () => call<IntegrationRow[]>("/settings/integrations"),
+  saveIntegration: (key: string, body: { mode: string; config: Record<string, string>; secret?: string }) =>
+    call<IntegrationRow>(`/settings/integrations/${key}`, { method: "PUT", body: JSON.stringify(body) }),
+  testIntegration: (key: string) => call<IntegrationRow>(`/settings/integrations/${key}/test`, { method: "POST" }),
+  importSites: (f: File) => upload<{ added: number; updated: number; skipped: number }>("/settings/integrations/irad/import", f),
+  importCrashes: (f: File) => upload<{ added: number; updated: number; skipped: number }>("/settings/integrations/irad/crash-import", f),
+  features: () => call<{ key: string; label: string; description: string; enabled: boolean }[]>("/settings/features"),
+  setFeature: (key: string, enabled: boolean) => call(`/settings/features/${key}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  policies: () => call<{ warning_period_end: string | null; warning_period_active: boolean }>("/settings/policies"),
+  setPolicies: (warning_period_end: string | null) =>
+    call<{ warning_period_end: string | null; warning_period_active: boolean }>("/settings/policies", {
+      method: "PUT",
+      body: JSON.stringify({ warning_period_end }),
+    }),
+  areas: () => call<AreaRow[]>("/settings/areas"),
+  setArea: (path: string, programme: string, programme_start: string | null) =>
+    call<AreaRow>(`/settings/areas/${path}`, { method: "PUT", body: JSON.stringify({ programme, programme_start }) }),
+  outbox: () => call<{ counts: { kind: string; status: string; count: number }[]; notes: Record<string, string> }>("/settings/outbox"),
+  dispatch: () => call<{ held: number; sent: number }>("/settings/outbox/dispatch", { method: "POST" }),
+  audit: (before?: number) => call<{ entries: AuditRow[]; next_before: number | null }>(`/audit/log${before ? `?before=${before}` : ""}`),
+  verify: () => call<{ ok: boolean; entries: number; first_bad_seq: number | null }>("/audit/verify"),
+  appeals: () => call<AppealRow[]>("/appeals"),
+  decideAppeal: (id: string, decision: "upheld" | "cancelled", note: string) =>
+    call<{ status: string }>(`/appeals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
+  impact: () => call<Impact>("/results/impact"),
+};
+
+export const ownerApi = {
+  lookup: (number: string, plate: string) =>
+    call<{
+      number: string;
+      status: string;
+      demo: boolean;
+      offence: string;
+      section: string;
+      fine_inr: number;
+      place: string;
+      observed_at: string;
+      issued_at: string;
+      approved_by: { designation: string; badge_no: string };
+      evidence: { jpeg_base64: string; boxes: Box[]; sha256: string };
+      pay_url: string;
+      appeal: null | { status: string; note: string | null };
+      appeal_reasons: Record<string, string>;
+    }>("/public/challans/lookup", { method: "POST", body: JSON.stringify({ number, plate }) }),
+  appeal: (number: string, plate: string, reason_code: string, statement: string) =>
+    call<{ status: string; message: string }>("/public/challans/appeal", {
+      method: "POST",
+      body: JSON.stringify({ number, plate, reason_code, statement }),
+    }),
+};
+
+/** The Indicus usePermissions().can(), from the permissions the server sent with /me. */
+export const can = (o: Officer | null | undefined, perm: string) => !!o?.permissions.includes(perm);
+
+export const ROLE_NAME: Record<string, string> = {
+  viewer: "Viewer",
+  reviewer: "Reviewer",
+  supervisor: "Supervisor",
+  admin: "Administrator",
+  state_admin: "State administrator",
+  auditor: "Auditor",
+};

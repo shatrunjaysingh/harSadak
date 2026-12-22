@@ -81,6 +81,24 @@ const TRUST = [
   { icon: Database, title: "In the state’s data centre", text: "Runs on the state’s own servers. Evidence is stored under its own fingerprint and checked every time it is opened." },
 ];
 
+const STEPS: [string, string][] = [
+  ["Detect", "A camera flags a possible violation."],
+  ["Check plate", "Matched to the VAHAN record: make and colour."],
+  ["Officer", "Approves or rejects each case, by name."],
+  ["e-Challan", "Issued through NIC, with the evidence."],
+  ["Notice", "SMS or WhatsApp, in the owner's language."],
+  ["Pay or appeal", "Online, with the evidence shown."],
+];
+
+const SAFEGUARDS: [string, string][] = [
+  ["Officer approves every challan", "The system only prepares cases. An officer approves, by name."],
+  ["Right owner, every time", "Each plate is checked against VAHAN records."],
+  ["Warning period first", "60 days or more of warnings before any fine."],
+  ["Plates only", "No face recognition. Faces and bystanders are blurred."],
+  ["Data stays with the state", "State data centre, and a tamper-evident record of every action."],
+  ["Results measured honestly", "Compared with control areas, using IRAD crash data."],
+];
+
 function Row({ icon: Icon, children, note }: { icon: LucideIcon; children: React.ReactNode; note?: string }) {
   return (
     <div className="lp-row">
@@ -163,10 +181,12 @@ export function Landing() {
           </Link>
           <nav className="lp-nav">
             <a href="#how">How it works</a>
+            <a href="#protects">Safeguards</a>
             <a href="#catches">What it catches</a>
             <a href="#trust">Data security</a>
           </nav>
           <div className="lp-actions">
+            <Link href="/report" className="lp-btn lp-btn-ghost">Report a violation</Link>
             <SignIn />
           </div>
         </div>
@@ -192,6 +212,7 @@ export function Landing() {
               </div>
               <div className="lp-hero-cta lp-rise lp-d3">
                 <SignIn large />
+                <Link href="/report" className="lp-btn lp-btn-ghost lp-btn-lg">Report a violation</Link>
               </div>
               <div className="lp-trust lp-rise lp-d4">
                 <UserCheck size={18} />
@@ -250,6 +271,35 @@ export function Landing() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section className="lp-section" id="protects">
+          <div className="lp-wrap">
+            <p className="lp-eyebrow">How it protects citizens</p>
+            <h2 className="lp-h2">
+              Every challan passes <b>through an officer</b>
+            </h2>
+            <div className="lp-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
+              {STEPS.map(([title, text], i) => (
+                <div key={title} className="lp-node">
+                  <div className="lp-lab">{i + 1} · {title}</div>
+                  <p>{text}</p>
+                </div>
+              ))}
+            </div>
+            <div className="lp-tiles">
+              {SAFEGUARDS.map(([title, text]) => (
+                <div key={title} className="lp-tile">
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
+              ))}
+            </div>
+            <p className="lp-sub" style={{ marginTop: 28 }}>
+              Abroad, wrong tickets came from missing checks and skipped warning periods (New York, the Netherlands). These
+              safeguards are designed to prevent that.
+            </p>
           </div>
         </section>
 
@@ -334,6 +384,8 @@ export function Landing() {
           </span>
           <span>Phase 0 demonstration · no real challans are issued</span>
           <nav>
+            <Link href="/report">Report a violation</Link>
+            <Link href="/challan">Pay or appeal a challan</Link>
             <Link href="/login">Sign in</Link>
           </nav>
         </div>

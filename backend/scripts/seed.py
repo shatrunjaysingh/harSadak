@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from app.core.security import hash_password
 from app.db import SessionLocal
-from app.models import Camera, Jurisdiction, Officer
+from app.models import Camera, Jurisdiction, Officer, PatrolSite
 
 CREDENTIALS = Path(__file__).resolve().parents[1] / ".dev-credentials"
 
@@ -43,12 +43,26 @@ CAMERAS = [
     ("DEMO-DHN-Z1-01", "Demo roadside camera 3", "Dhanbad Zone 1, demo location C", "JH/DHN/Z1"),
 ]
 
+# Invented demo sites. Real ones come from the traffic police and IRAD black spots.
+SITES = [
+    ("Demo site: market junction", "JH/RNC/Z1", 3.0, "Many two-wheelers, crashes in the evening"),
+    ("Demo site: college gate", "JH/RNC/Z1", 2.0, "Triple riding reported"),
+    ("Demo site: railway overbridge", "JH/RNC/Z1", 1.5, "Wrong-side riding on the slip road"),
+    ("Demo site: bypass entry", "JH/RNC/Z2", 3.0, "Black spot: high speed, no helmets"),
+    ("Demo site: bus stand", "JH/RNC/Z2", 1.0, ""),
+    ("Demo site: hospital road", "JH/RNC/Z2", 1.5, ""),
+    ("Demo site: coal road crossing", "JH/DHN/Z1", 3.0, "Heavy vehicles and two-wheelers mixed"),
+]
+
 OFFICERS = [
     ("reviewer.rnc1", "Demo Reviewer One", "Sub-Inspector (Traffic)", "DEMO-101", "reviewer", "JH/RNC/Z1"),
     ("reviewer.rnc2", "Demo Reviewer Two", "Sub-Inspector (Traffic)", "DEMO-102", "reviewer", "JH/RNC/Z2"),
     ("supervisor.rnc", "Demo Supervisor", "DSP (Traffic), Ranchi", "DEMO-201", "supervisor", "JH/RNC"),
     ("reviewer.dhn1", "Demo Reviewer Three", "Sub-Inspector (Traffic)", "DEMO-103", "reviewer", "JH/DHN/Z1"),
-    ("admin.state", "Demo State Admin", "Transport Department", "DEMO-301", "admin", "JH"),
+    ("admin.state", "Demo State Admin", "Transport Department", "DEMO-301", "state_admin", "JH"),
+    ("admin.rnc", "Demo District Admin", "Traffic Police, Ranchi", "DEMO-302", "admin", "JH/RNC"),
+    ("reviewer.rnc1b", "Demo Reviewer Four", "Sub-Inspector (Traffic)", "DEMO-104", "reviewer", "JH/RNC/Z1"),
+    ("auditor.state", "Demo Auditor", "Accountant General's office", "DEMO-401", "auditor", "JH"),
 ]
 
 
@@ -61,6 +75,9 @@ async def main() -> None:
         for cid, name, place, path in CAMERAS:
             if await db.get(Camera, cid) is None:
                 db.add(Camera(id=cid, name=name, place=place, jurisdiction_path=path, kind="demo", lanes=TWO_WAY))
+        if not (await db.execute(select(PatrolSite).limit(1))).first():
+            for name, path, weight, note in SITES:
+                db.add(PatrolSite(name=name, jurisdiction_path=path, weight=weight, note=note))
         for username, full, desig, badge, role, path in OFFICERS:
             exists = (await db.execute(select(Officer).where(Officer.username == username))).scalar_one_or_none()
             if exists is None:

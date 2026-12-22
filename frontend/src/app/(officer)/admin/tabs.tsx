@@ -1,0 +1,419 @@
+"use client";
+
+import { CheckCircle2, CircleAlert, Copy, FileUp, KeyRound, Plus, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useOfficer } from "@/components/OfficerShell";
+import { ROLE_NAME, adminApi, can, type AreaRow, type AuditRow, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
+import { when } from "@/lib/format";
+
+function useLoad<T>(fn: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => fn().then(setData, (e) => setError(e.message)), [fn]);
+  useEffect(() => { load(); }, [load]);
+  return { data, error, setError, load };
+}
+
+/** A password shown once, to hand over in person. Not kept anywhere in the browser. */
+function OneTime({ value, onDone }: { value: string; onDone: () => void }) {
+  return (
+    <div className="card mt-3 p-4" style={{ borderColor: "var(--warning)" }}>
+      <div className="label">Temporary password: shown once</div>
+      <div className="flex items-center gap-2">
+        <span className="mono text-lg font-semibold">{value}</span>
+        <button className="btn-ghost" onClick={() => navigator.clipboard.writeText(value)} aria-label="Copy"><Copy size={14} /></button>
+      </div>
+      <p className="mt-1 text-xs2 text-muted">Give it to the officer in person, not by message. They must choose their own at first sign-in.</p>
+      <button className="btn-secondary mt-2" onClick={onDone}>Done</button>
+    </div>
+  );
+}
+
+// --- officers ----------------------------------------------------------------
+
+export function OfficersTab() {
+  const { officer, areas } = useOfficer();
+  const listFn = useCallback(() => adminApi.officers(), []);
+  const rolesFn = useCallback(() => adminApi.roles(), []);
+  const list = useLoad(listFn);
+  const roles = useLoad(rolesFn);
+  const [adding, setAdding] = useState(false);
+  const [secret, setSecret] = useState<string | null>(null);
+  const writer = can(officer, "officer:write");
+  const allAreas = [{ path: officer.jurisdiction_path, name: "My whole area", level: "" }, ...areas.filter((a) => a.path !== officer.jurisdiction_path)];
+
+  async function act(fn: () => Promise<unknown>) {
+    list.setError(null);
+    try { await fn(); await list.load(); } catch (e) { list.setError(e instanceof Error ? e.message : "Failed."); }
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between">
+        <p className="subtle">Accounts in your area. You can give a role up to your own, inside your own area.</p>
+        {writer && <button className="btn-primary" onClick={() => setAdding(!adding)}><Plus size={15} /> New officer</button>}
+      </div>
+      {secret && <OneTime value={secret} onDone={() => setSecret(null)} />}
+      {adding && roles.data && (
+        <NewOfficer roles={roles.data} areas={allAreas} onCreated={(pw) => { setAdding(false); setSecret(pw); list.load(); }} />
+      )}
+      {list.error && <p className="mt-3 text-danger" role="alert">{list.error}</p>}
+      <div className="card mt-4 overflow-hidden p-0">
+        <table className="w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
+            {["Officer", "Username", "Role", "Area", "Last sign-in", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {list.data?.map((o) => (
+              <OfficerLine key={o.id} o={o} me={o.id === officer.id} writer={writer} roles={roles.data ?? []} areas={allAreas}
+                onChange={(body) => act(() => adminApi.updateOfficer(o.id, body))}
+                onReset={() => act(async () => setSecret((await adminApi.resetPassword(o.id)).temporary_password))} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {roles.data && (
+        <div className="card mt-5 p-4">
+          <div className="label">What each role can do</div>
+          <ul className="mt-1 space-y-1 text-sm2">
+            {roles.data.map((r) => <li key={r.role}><span className="font-medium">{ROLE_NAME[r.role]}</span> <span className="text-muted">· {r.label.split(": ")[1]}</span></li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OfficerLine({ o, me, writer, roles, areas, onChange, onReset }: {
+  o: OfficerRow; me: boolean; writer: boolean; roles: RoleRow[]; areas: { path: string; name: string }[];
+  onChange: (b: Record<string, unknown>) => void; onReset: () => void;
+}) {
+  const editable = writer && !me;
+  return (
+    <tr style={{ borderBottom: "1px solid var(--border)", opacity: o.active ? 1 : 0.55 }}>
+      <td className="px-4 py-2.5"><div className="font-medium">{o.full_name}{me && <span className="text-muted"> (you)</span>}</div><div className="text-xs2 text-muted">{o.designation} · {o.badge_no}</div></td>
+      <td className="mono px-4 py-2.5">{o.username}</td>
+      <td className="px-4 py-2.5">
+        {editable ? (
+          <select className="input py-1" value={o.role} onChange={(e) => onChange({ role: e.target.value })} aria-label="Role">
+            {roles.filter((r) => r.grantable || r.role === o.role).map((r) => <option key={r.role} value={r.role}>{ROLE_NAME[r.role]}</option>)}
+          </select>
+        ) : ROLE_NAME[o.role] ?? o.role}
+      </td>
+      <td className="px-4 py-2.5">
+        {editable ? (
+          <select className="input py-1" value={o.jurisdiction_path} onChange={(e) => onChange({ jurisdiction_path: e.target.value })} aria-label="Area">
+            {areas.map((a) => <option key={a.path} value={a.path}>{a.path}</option>)}
+          </select>
+        ) : <span className="mono">{o.jurisdiction_path}</span>}
+      </td>
+      <td className="px-4 py-2.5 text-muted">{o.last_login_at ? when(o.last_login_at) : "Never"}</td>
+      <td className="px-4 py-2.5">
+        {!o.active ? <span className="badge">Deactivated</span> : o.must_change_password ? <span className="badge-warning">Password not set</span> : <span className="badge-success">Active</span>}
+      </td>
+      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+        {editable && (
+          <>
+            <button className="btn-ghost" onClick={onReset} title="Reset password"><KeyRound size={14} /></button>
+            <button className="btn-ghost" onClick={() => onChange({ active: !o.active })}>{o.active ? "Deactivate" : "Reactivate"}</button>
+          </>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function NewOfficer({ roles, areas, onCreated }: { roles: RoleRow[]; areas: { path: string; name: string }[]; onCreated: (pw: string) => void }) {
+  const [f, setF] = useState({ username: "", full_name: "", designation: "", badge_no: "", role: "reviewer", jurisdiction_path: areas[areas.length - 1]?.path ?? "" });
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try { onCreated((await adminApi.createOfficer(f)).temporary_password); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not create the account."); }
+  }
+  return (
+    <form onSubmit={submit} className="card mt-3 grid gap-3 p-4 sm:grid-cols-3">
+      <div><label className="label">Full name</label><input className="input" value={f.full_name} onChange={set("full_name")} required /></div>
+      <div><label className="label">Designation</label><input className="input" value={f.designation} onChange={set("designation")} placeholder="Sub-Inspector (Traffic)" required /></div>
+      <div><label className="label">Badge number</label><input className="input" value={f.badge_no} onChange={set("badge_no")} required /></div>
+      <div><label className="label">Username</label><input className="input mono" value={f.username} onChange={set("username")} placeholder="si.sharma.rnc1" required /></div>
+      <div><label className="label">Role</label>
+        <select className="input" value={f.role} onChange={set("role")}>{roles.filter((r) => r.grantable).map((r) => <option key={r.role} value={r.role}>{ROLE_NAME[r.role]}</option>)}</select></div>
+      <div><label className="label">Area</label>
+        <select className="input" value={f.jurisdiction_path} onChange={set("jurisdiction_path")}>{areas.map((a) => <option key={a.path} value={a.path}>{a.path} · {a.name}</option>)}</select></div>
+      {error && <p className="text-danger sm:col-span-3" role="alert">{error}</p>}
+      <div className="sm:col-span-3"><button className="btn-primary">Create account</button></div>
+    </form>
+  );
+}
+
+// --- connections ----------------------------------------------------------------
+
+export function ConnectionsTab() {
+  const fn = useCallback(() => adminApi.integrations(), []);
+  const { data, error, load } = useLoad(fn);
+  return (
+    <div className="space-y-4">
+      <p className="subtle">
+        Systems this application exchanges data with. Secrets are encrypted and never shown again once saved. A live connection to a
+        government system works only after the state has the access agreement listed for it.
+      </p>
+      {error && <p className="text-danger">{error}</p>}
+      {data?.map((c) => <Connection key={c.key} c={c} onSaved={load} />)}
+    </div>
+  );
+}
+
+function Connection({ c, onSaved }: { c: IntegrationRow; onSaved: () => void }) {
+  const [mode, setMode] = useState(c.mode);
+  const [config, setConfig] = useState(c.config);
+  const [secret, setSecret] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<unknown>, done: string) {
+    setBusy(true); setMsg(null);
+    try { await fn(); setSecret(""); setMsg(done); onSaved(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="font-medium">{c.name}</div>
+          <div className="text-xs2 text-muted">{c.owner} · {c.purpose}</div>
+        </div>
+        <div className="seg inline-flex">
+          {c.modes.map((m) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)} className="filter-chip">{m === "sample" ? "Sample data" : m === "file" ? "From files" : m === "live" ? "Live" : "Off"}</button>)}
+        </div>
+      </div>
+      {mode === "live" && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {c.fields.map((f) => (
+            <div key={f.key}><label className="label">{f.label}</label>
+              <input className="input" value={config[f.key] ?? ""} placeholder={f.hint} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} /></div>
+          ))}
+          {c.secret_label && (
+            <div><label className="label">{c.secret_label}</label>
+              <input className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={c.secret_set ? "Saved. Type to replace it." : ""} /></div>
+          )}
+          <p className="text-xs2 text-muted sm:col-span-2">Needed first: {c.needs}</p>
+        </div>
+      )}
+      {c.accepts_file && mode === "file" && <IradFiles />}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button className="btn-primary" disabled={busy} onClick={() => run(() => adminApi.saveIntegration(c.key, { mode, config, secret: secret || undefined }), "Saved.")}>Save</button>
+        <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await adminApi.saveIntegration(c.key, { mode, config, secret: secret || undefined }); await adminApi.testIntegration(c.key); }, "Saved and tested.")}>Test</button>
+        {c.last_test_at && (
+          <span className="flex items-center gap-1.5 text-sm2" style={{ color: c.last_test_ok ? "var(--jade)" : "var(--warning)" }}>
+            {c.last_test_ok ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />} {c.last_test_message}
+          </span>
+        )}
+        {msg && <span className="text-sm2 text-muted">{msg}</span>}
+      </div>
+    </div>
+  );
+}
+
+function IradFiles() {
+  const [msg, setMsg] = useState<string | null>(null);
+  async function load(kind: "sites" | "crashes", f: File | undefined) {
+    if (!f) return;
+    try {
+      const r = kind === "sites" ? await adminApi.importSites(f) : await adminApi.importCrashes(f);
+      setMsg(`${r.added} added, ${r.updated} updated, ${r.skipped} skipped.`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Upload failed."); }
+  }
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <label className="card flex cursor-pointer items-start gap-2 p-3" style={{ borderStyle: "dashed" }}>
+        <FileUp size={16} className="mt-0.5" />
+        <span><span className="font-medium">Black spots → patrol sites</span><span className="block text-xs2 text-muted">CSV: site, area, lat, lon, deaths, crashes, note</span></span>
+        <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => load("sites", e.target.files?.[0])} />
+      </label>
+      <label className="card flex cursor-pointer items-start gap-2 p-3" style={{ borderStyle: "dashed" }}>
+        <FileUp size={16} className="mt-0.5" />
+        <span><span className="font-medium">Monthly crash counts → results</span><span className="block text-xs2 text-muted">CSV: area, month (YYYY-MM), deaths, crashes, two_wheeler_deaths</span></span>
+        <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => load("crashes", e.target.files?.[0])} />
+      </label>
+      {msg && <p className="text-sm2 sm:col-span-2">{msg}</p>}
+    </div>
+  );
+}
+
+// --- rules and modules ---------------------------------------------------------------
+
+export function RulesTab() {
+  const featuresFn = useCallback(() => adminApi.features(), []);
+  const policiesFn = useCallback(() => adminApi.policies(), []);
+  const features = useLoad(featuresFn);
+  const policies = useLoad(policiesFn);
+  const [end, setEnd] = useState<string>("");
+  useEffect(() => { setEnd(policies.data?.warning_period_end ?? ""); }, [policies.data]);
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-4">
+        <div className="font-medium">Warning period</div>
+        <p className="text-sm2 text-muted">Until this date, an approved camera case sends the owner a warning instead of a fine. Plan at least 60 days, announced in advance.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input type="date" className="input w-48" value={end} onChange={(e) => setEnd(e.target.value)} />
+          <button className="btn-primary" onClick={async () => { await adminApi.setPolicies(end || null); policies.load(); }}>Save</button>
+          {end && <button className="btn-ghost" onClick={async () => { setEnd(""); await adminApi.setPolicies(null); policies.load(); }}>End it now</button>}
+          {policies.data && (
+            <span className={policies.data.warning_period_active ? "badge-warning" : "badge"}>
+              {policies.data.warning_period_active ? `Warnings only until ${policies.data.warning_period_end}` : "Fines are issued"}
+            </span>
+          )}
+        </div>
+      </div>
+      {features.data?.map((f) => (
+        <div key={f.key} className="card flex items-center justify-between gap-4 p-4">
+          <div><div className="font-medium">{f.label}</div><div className="text-sm2 text-muted">{f.description}</div></div>
+          <button className={f.enabled ? "btn-primary" : "btn-secondary"} onClick={async () => { await adminApi.setFeature(f.key, !f.enabled); features.load(); }}>
+            {f.enabled ? "On" : "Off"}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// --- pilot and control areas ---------------------------------------------------------
+
+export function AreasTab() {
+  const fn = useCallback(() => adminApi.areas(), []);
+  const { data, error, load } = useLoad(fn);
+  return (
+    <div>
+      <p className="subtle">
+        To measure results honestly, compare the areas where enforcement starts (pilot) with similar areas where it does not yet
+        (control). Results then shows how deaths changed in both, from the crash counts loaded under Government connections → IRAD.
+      </p>
+      {error && <p className="mt-3 text-danger">{error}</p>}
+      <div className="card mt-4 overflow-hidden p-0">
+        <table className="w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
+            {["Area", "Level", "Programme", "Starts"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+          </tr></thead>
+          <tbody>{data?.map((a) => <AreaLine key={a.path} a={a} onSaved={load} />)}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function AreaLine({ a, onSaved }: { a: AreaRow; onSaved: () => void }) {
+  const [p, setP] = useState(a.programme);
+  const [start, setStart] = useState(a.programme_start ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  async function save(np: string, ns: string) {
+    setErr(null);
+    try { await adminApi.setArea(a.path, np, np === "none" ? null : ns || null); onSaved(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Failed."); }
+  }
+  return (
+    <tr style={{ borderBottom: "1px solid var(--border)" }}>
+      <td className="px-4 py-2.5"><div className="font-medium">{a.name}</div><div className="mono text-xs2 text-muted">{a.path}</div></td>
+      <td className="px-4 py-2.5 capitalize">{a.level}</td>
+      <td className="px-4 py-2.5">
+        <select className="input w-36 py-1" value={p} onChange={(e) => { setP(e.target.value); if (e.target.value === "none" || start) save(e.target.value, start); }}>
+          <option value="none">Not in study</option><option value="pilot">Pilot</option><option value="control">Control</option>
+        </select>
+      </td>
+      <td className="px-4 py-2.5">
+        <input type="date" className="input w-44 py-1" value={start} disabled={p === "none"} onChange={(e) => { setStart(e.target.value); save(p, e.target.value); }} />
+        {err && <div className="text-xs2 text-danger">{err}</div>}
+      </td>
+    </tr>
+  );
+}
+
+// --- outbox -------------------------------------------------------------------------
+
+export function OutboxTab() {
+  const fn = useCallback(() => adminApi.outbox(), []);
+  const { data, load } = useLoad(fn);
+  const [msg, setMsg] = useState<string | null>(null);
+  const NAMES: Record<string, string> = { echallan: "Challans to NIC e-Challan", sms: "SMS to owners", whatsapp: "WhatsApp to owners" };
+  return (
+    <div>
+      <p className="subtle">Everything that leaves the system waits here until its connection is live. Nothing is dropped.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {Object.keys(NAMES).map((k) => {
+          const rows = data?.counts.filter((c) => c.kind === k) ?? [];
+          return (
+            <div key={k} className="card p-4">
+              <div className="label">{NAMES[k]}</div>
+              {rows.length === 0 ? <div className="text-muted">Nothing yet</div> : rows.map((r) => <div key={r.status} className="text-sm2"><span className="text-2xl font-semibold tabular-nums">{r.count}</span> {r.status}</div>)}
+              {data?.notes[k] && <div className="mt-1 text-xs2 text-muted">{data.notes[k]}</div>}
+            </div>
+          );
+        })}
+      </div>
+      <button className="btn-secondary mt-4" onClick={async () => { const r = await adminApi.dispatch(); setMsg(`${r.sent} sent, ${r.held} still waiting.`); load(); }}>Try sending now</button>
+      {msg && <span className="ml-3 text-sm2 text-muted">{msg}</span>}
+    </div>
+  );
+}
+
+// --- audit -----------------------------------------------------------------------
+
+const ACTION: Record<string, string> = {
+  "officer.login": "Signed in", "officer.login_failed": "Failed sign-in", "officer.created": "Account created",
+  "officer.updated": "Account changed", "officer.password_reset": "Password reset", "officer.password_changed": "Password changed",
+  "case.created": "Case created", "case.plate_checked": "Plate checked", "case.approve": "Case approved", "case.reject": "Case rejected",
+  "case.more_evidence": "More evidence asked", "challan.generated": "Challan prepared", "warning.generated": "Warning prepared",
+  "evidence.viewed": "Evidence opened", "report.submitted": "Citizen report received", "report.warn": "Report: warning",
+  "report.not_actionable": "Report closed", "appeal.submitted": "Appeal received", "appeal.upheld": "Appeal: upheld",
+  "appeal.cancelled": "Appeal: challan cancelled", "integration.updated": "Connection changed", "integration.tested": "Connection tested",
+  "feature.updated": "Module switched", "policy.updated": "Rule changed", "area.programme_set": "Study area set",
+  "patrol.plan_viewed": "Patrol plan viewed", "data.imported": "Data loaded",
+};
+
+export function AuditTab() {
+  const [rows, setRows] = useState<AuditRow[]>([]);
+  const [next, setNext] = useState<number | null>(null);
+  const [check, setCheck] = useState<{ ok: boolean; entries: number; first_bad_seq: number | null } | null>(null);
+  const more = useCallback(async (before?: number) => {
+    const r = await adminApi.audit(before);
+    setRows((x) => (before ? [...x, ...r.entries] : r.entries));
+    setNext(r.next_before);
+  }, []);
+  useEffect(() => { more(); }, [more]);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className="btn-secondary" onClick={async () => setCheck(await adminApi.verify())}><ShieldCheck size={15} /> Check the chain</button>
+        {check && (check.ok
+          ? <span className="text-sm2" style={{ color: "var(--jade)" }}>All {check.entries} entries intact. Nothing has been changed or removed.</span>
+          : <span className="text-sm2 text-danger">Entry {check.first_bad_seq} has been altered. Report this.</span>)}
+      </div>
+      <div className="card mt-4 overflow-hidden p-0">
+        <table className="w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
+            {["#", "When (IST)", "What", "Details"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {rows.map((e) => (
+              <tr key={e.seq} style={{ borderBottom: "1px solid var(--border)" }}>
+                <td className="mono px-4 py-2 text-muted">{e.seq}</td>
+                <td className="whitespace-nowrap px-4 py-2 tabular-nums">{when(e.at)}</td>
+                <td className="px-4 py-2">{ACTION[e.action] ?? e.action}</td>
+                <td className="px-4 py-2 text-xs2 text-muted">
+                  {Object.entries(e.detail).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {next && <button className="btn-ghost mt-3" onClick={() => more(next)}>Older entries</button>}
+    </div>
+  );
+}

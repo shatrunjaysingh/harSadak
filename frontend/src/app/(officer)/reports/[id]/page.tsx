@@ -1,0 +1,119 @@
+"use client";
+
+import { ArrowLeft, Lock, ScanSearch, Send, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useOfficer } from "@/components/OfficerShell";
+import { REPORT_STATUS, reportsApi, type ReportDetail } from "@/lib/api";
+import { when } from "@/lib/format";
+
+export default function ReportPage() {
+  const { id } = useParams<{ id: string }>();
+  const { officer } = useOfficer();
+  const [r, setR] = useState<ReportDetail | null>(null);
+  const [plate, setPlate] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => reportsApi.get(id).then((d) => { setR(d); setPlate((p) => p || d.plate || ""); }, (e) => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!r) return <p className={error ? "text-danger" : "subtle"}>{error ?? "Loading…"}</p>;
+  const open = r.status === "submitted" && officer.role !== "admin";
+  const v = r.vehicle;
+
+  return (
+    <div className="animate-fade max-w-6xl">
+      <Link href="/reports" className="inline-flex items-center gap-1.5 text-sm2 text-muted"><ArrowLeft size={14} /> Citizen reports</Link>
+      <div className="mt-2 flex items-center gap-3">
+        <h1 className="h-page mono">{r.reference}</h1>
+        <span className="badge-info">{REPORT_STATUS[r.status]}</span>
+      </div>
+      <p className="subtle mt-1">{r.offence.label} ({r.offence.label_hi}) · {r.place} · seen {when(r.observed_at)} IST · sent {when(r.created_at)}</p>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          {r.frames.map((f, i) => (
+            <div key={f.id} className="card p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={reportsApi.frameUrl(r.id, f.id)} alt={`Frame ${i + 1}`} className="block w-full rounded-md" />
+              <div className="mt-2 flex justify-between text-xs2 text-muted">
+                <span>{r.media_kind === "video" ? `Video frame ${i + 1}` : `Photo ${i + 1}`} · {f.faces_blurred} face{f.faces_blurred === 1 ? "" : "s"} blurred</span>
+                <span className="mono">{f.sha256.slice(0, 16)}…</span>
+              </div>
+            </div>
+          ))}
+          <p className="flex items-center gap-1.5 text-xs2 text-muted"><ShieldCheck size={13} style={{ color: "var(--jade)" }} /> The original upload is not kept, only these blurred frames and its fingerprint.</p>
+        </div>
+
+        <div className="space-y-4">
+          <div className="card p-4">
+            <div className="label">Number plate</div>
+            {open ? (
+              <form onSubmit={(e) => { e.preventDefault(); act(() => reportsApi.plate(r.id, plate)); }} className="flex gap-2">
+                <input className="input mono uppercase" value={plate} onChange={(e) => setPlate(e.target.value)} maxLength={14} aria-label="Number plate" />
+                <button className="btn-secondary shrink-0" disabled={busy || plate.trim().length < 6}><ScanSearch size={15} /> Check</button>
+              </form>
+            ) : (
+              <div className="mono font-medium">{r.plate ?? "—"}</div>
+            )}
+            {v && (
+              <div className="mt-3 rounded-md p-3 text-sm2" style={{ background: "var(--raised)", border: "1px solid var(--border)" }}>
+                <div className="font-medium">{v.colour} {v.maker} {v.model}</div>
+                <div className="text-muted">{v["class"]} · {v.rto}</div>
+                <div className="mt-2 flex items-center gap-1.5 text-xs2 text-muted"><Lock size={12} /> Owner details are not shown.</div>
+              </div>
+            )}
+          </div>
+
+          {open && (
+            <div className="card p-4">
+              <div className="label">Decision</div>
+              <button className="btn-primary w-full" disabled={busy || !v} onClick={() => act(() => reportsApi.decide(r.id, "warn"))}>
+                <Send size={15} /> Prepare a warning to the owner
+              </button>
+              {!v && <p className="mt-1 text-xs2 text-muted">Check the plate first.</p>}
+              <div className="mt-4 flex gap-2">
+                <select className="input" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason">
+                  <option value="">Not actionable because…</option>
+                  {Object.entries(r.reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+                <button className="btn-secondary shrink-0" disabled={busy || !reason} onClick={() => act(() => reportsApi.decide(r.id, "not_actionable", reason))}>Close</button>
+              </div>
+            </div>
+          )}
+          {error && <p className="text-sm2 text-danger" role="alert">{error}</p>}
+
+          {r.decided_by && (
+            <div className="card p-4 text-sm2">
+              <div className="label">Outcome</div>
+              {r.status === "warning_prepared" ? "Warning prepared" : `Not actionable: ${r.reasons[r.reason_code ?? ""] ?? r.reason_code}`} by {r.decided_by} on {when(r.decided_at!)} IST
+              {r.warning && (
+                <>
+                  <div className="label mt-3">Message to the owner ({r.warning.number})</div>
+                  <p className="rounded-md p-3 text-sm2" style={{ background: "var(--raised)" }}>{r.warning.text}</p>
+                  <p className="mt-1 text-xs2 text-muted">Name and number are filled in only when it is sent. Sending by SMS or WhatsApp comes in the next phase.</p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -121,6 +121,8 @@ class Challan(Base):
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     #: Phase 0: always a demonstration document, never sent to NIC or a citizen.
     demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: issued → cancelled (on a successful appeal). Payment is recorded by NIC e-Challan.
+    status: Mapped[str] = mapped_column(String(12), default="issued")
 
     case: Mapped[Case] = relationship(back_populates="challan")
     pdf: Mapped[EvidenceFile] = relationship(lazy="selectin")

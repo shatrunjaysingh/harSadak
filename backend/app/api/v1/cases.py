@@ -6,17 +6,18 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.api.deps import CurrentOfficer, DbSession
+from app.api.deps import CurrentOfficer, DbSession, require
+from app.core.rbac import Permission
 from app.core import scope
 from app.core.offences import OFFENCES
-from app.models import AuditEntry, Case
+from app.models import AuditEntry, Case, CitizenReport
 from app.services import cases
 
-router = APIRouter(prefix="/cases", tags=["cases"])
+router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(require(Permission.CASE_READ))])
 
 # Audit fields an officer may see in a case's history. Anything else in an entry's
 # detail stays out of the response.
@@ -57,6 +58,8 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
     o = OFFENCES[c.violation]
     return {
         **summary(c),
+        "vehicle_history": await vehicle_history(db, c),
+        "flags": document_flags(lk.vehicle if lk and lk.found else None, c.observed_at.date().isoformat()),
         "camera": {"id": c.camera.id, "name": c.camera.name, "place": c.camera.place, "kind": c.camera.kind,
                    "device_approval_ref": c.camera.device_approval_ref},
         "offence": {"label": o.label, "label_hi": o.label_hi, "section": o.section, "fine_inr": o.fine_inr},
@@ -84,6 +87,32 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
     }
 
 
+async def vehicle_history(db: DbSession, c: Case) -> dict[str, int] | None:
+    """Counts only, across the whole state: a repeat offender matters wherever the
+    earlier cases were, but the details of cases outside the officer's area stay hidden."""
+    if not c.plate:
+        return None
+    rows = (await db.execute(select(Case.status, func.count()).where(Case.plate == c.plate, Case.id != c.id)
+                             .group_by(Case.status))).all()
+    by = dict(rows)
+    warnings = (await db.execute(select(func.count()).select_from(CitizenReport).where(
+        CitizenReport.plate == c.plate, CitizenReport.status == "warning_prepared"))).scalar_one()
+    return {"earlier_cases": sum(by.values()), "challans": by.get("challan_issued", 0), "warnings": warnings}
+
+
+def document_flags(vehicle: dict[str, Any] | None, on: str) -> list[str]:
+    """Insurance and pollution certificates that had run out on the day. Shown to the
+    officer; they are separate offences and are never added to a challan automatically."""
+    if not vehicle:
+        return []
+    out = []
+    if vehicle.get("insurance_valid_upto") and vehicle["insurance_valid_upto"] < on:
+        out.append("insurance_expired")
+    if vehicle.get("puc_valid_upto") and vehicle["puc_valid_upto"] < on:
+        out.append("puc_expired")
+    return out
+
+
 class PlateIn(BaseModel):
     plate: str
 
@@ -109,3 +138,22 @@ async def decide(case_id: uuid.UUID, body: DecisionIn, db: DbSession, officer: C
     c = await cases.decide(db, c, officer, **body.model_dump())
     return {"status": c.status,
             "challan": None if c.challan is None else {"id": str(c.challan.id), "number": c.challan.number}}
+
+
+@router.get("/{case_id}/notice")
+async def notice(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    """The message to the owner for an issued challan, with the name and number left as
+    placeholders. Worded by Indicus when connected, otherwise from the template."""
+    from datetime import timedelta, timezone
+
+    from app.services import notices
+
+    c = await case_or_404(db, officer, case_id)
+    if c.challan is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No challan has been issued for this case.")
+    o = OFFENCES[c.violation]
+    text, source = await notices.draft(
+        db, "challan", number=c.challan.number, offence_hi=o.label_hi, offence_en=o.label.lower(), place=c.camera.place,
+        when=c.observed_at.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M"),
+        fine=f"{o.fine_inr:,}")
+    return {"text": text, "source": source, "delivery": "not_sent"}

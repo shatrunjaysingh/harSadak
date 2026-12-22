@@ -16,6 +16,7 @@ dependencies = [
     "httpx>=0.28",
     "pillow>=11.0",
     "cryptography>=44",
+    "opencv-python-headless>=4.10",
 ]
 
 [dependency-groups]
