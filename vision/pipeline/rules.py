@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .detector import Det
-from .tracker import Track
+from .tracker import Track, Tracker
 
 MOTOR = {"motorcycle", "car", "bus", "truck"}
 
@@ -107,6 +107,36 @@ def _iou(a, b) -> float:
 MAX_RIDERS = 4  # more on one bike is a crowd the boxes cannot separate, not a count
 
 
+def head_of(p) -> tuple[float, float, float, float]:
+    """Where the head is: the top fifth of the person box, the middle half of its width."""
+    x1, y1, x2, y2 = p.box
+    w, h = x2 - x1, y2 - y1
+    return (x1 + 0.25 * w, y1, x2 - 0.25 * w, y1 + 0.2 * h)
+
+
+def count_heads(moto, riders: list) -> list:
+    """Riders counted by their heads. In a jam bodies overlap but heads do not, so:
+    - the head must be over the bike, not beside it;
+    - people on one bike are the same distance from the camera, so about the same size:
+      someone smaller is further back, standing or riding behind, not on this bike;
+    - two boxes on the same head are one person."""
+    if not riders:
+        return []
+    bx1, by1, bx2, by2 = moto.box
+    bw = bx2 - bx1
+    over = [r for r in riders if bx1 - 0.1 * bw <= (head_of(r)[0] + head_of(r)[2]) / 2 <= bx2 + 0.1 * bw
+            and head_of(r)[3] < by1 + 0.5 * (by2 - by1)]
+    if not over:
+        return []
+    biggest = max(r.box[3] - r.box[1] for r in over)
+    same_size = [r for r in over if r.box[3] - r.box[1] >= 0.7 * biggest]
+    out: list = []
+    for r in sorted(same_size, key=lambda r: -(r.box[3] - r.box[1])):
+        if all(_iou(head_of(r), head_of(o)) < 0.3 for o in out):
+            out.append(r)
+    return out
+
+
 def box_dict(d: Det | Track, label: str | None = None, score: float | None = None) -> dict:
     return {"label": label or d.label, "box": [round(v) for v in d.box],
             "score": round(score if score is not None else getattr(d, "score", 1.0), 3)}
@@ -122,10 +152,13 @@ class Rules:
             min_frames = max(2, round(0.3 * checks_per_s))
         self.lanes, self.frame_h, self.helmet, self.min_frames = lanes, frame_h, helmet, min_frames
         self.helmet_candidates, self.min_rider_px = helmet_candidates and helmet is None, min_rider_px
+        self.people = Tracker({"person"}, min_iou=0.3, max_missed=3)
 
     def observe(self, frame_no: int, frame_blurred_fn, tracks: list[Track], dets: list[Det], raw_frame) -> None:
         """Called every processed frame with the tracks seen in it."""
-        people = [d for d in dets if d.label == "person"]
+        # People are tracked too, so a rider can be told from someone passing: a rider stays
+        # in the same place on the bike for as long as the bike is seen.
+        people, _ = self.people.update(frame_no, [d for d in dets if d.label == "person"])
         bikes = [t for t in tracks if t.label == "motorcycle"]
         # every motorcycle in the frame, tracked or not, competes for the people
         others = [d for d in dets if d.label == "motorcycle" and all(_iou(d.box, t.box) < 0.7 for t in bikes)]
@@ -135,12 +168,18 @@ class Rules:
                 t.data["best_any"] = (frame_no, frame_blurred_fn(), [box_dict(t)])
             if t.label != "motorcycle":
                 continue
-            riders = assigned[bikes.index(t)]
+            riders = count_heads(t, assigned[bikes.index(t)])
             crowded = len(riders) > MAX_RIDERS or any(_iou(t.box, o.box) > 0.3 for o in bikes + others if o is not t)
             seen = t.data.setdefault("riders", [])
             seen.append(None if crowded else len(riders))  # None: cannot tell in this frame
             if crowded:
                 continue
+            bx1, by1, bx2, by2 = t.box
+            bw, bh = max(1.0, bx2 - bx1), max(1.0, by2 - by1)
+            obs = t.data.setdefault("rider_obs", {})
+            for r in riders:
+                obs.setdefault(r.id, []).append((((r.box[0] + r.box[2]) / 2 - bx1) / bw,
+                                                 (r.box[1] - by1) / bh, (r.box[3] - r.box[1]) / bh))
             if self.helmet is not None:
                 bare = t.data.setdefault("bare", [])
                 bare.append(max((self.helmet.p_bare(raw_frame, r) for r in riders), default=0.0))
@@ -149,6 +188,19 @@ class Rules:
                 t.data["best_score"] = score
                 boxes = [box_dict(t, score=1.0)] + [box_dict(r, "person") for r in riders]
                 t.data["best"] = (frame_no, frame_blurred_fn(), boxes)
+
+    def steady_riders(self, t: Track, frames: int) -> list[int]:
+        """People seen on this bike in at least half the frames where it could be judged,
+        keeping the same place and size on it. Someone behind or alongside moves relative
+        to the bike, or is there only for a moment."""
+        out = []
+        for pid, o in t.data.get("rider_obs", {}).items():
+            if len(o) < max(2, self.min_frames // 2, 0.5 * frames):
+                continue
+            a = np.array(o)
+            if (a.std(0) < (0.12, 0.12, 0.15)).all():
+                out.append(pid)
+        return out
 
     def finish(self, t: Track) -> list[Violation]:
         """Called once when a track ends."""
@@ -160,9 +212,11 @@ class Rules:
         if t.label == "motorcycle" and best:
             counts = np.array([c for c in t.data.get("riders", []) if c is not None])
             three = (counts >= 3).sum()
-            if len(counts) >= self.min_frames and three >= max(3, 0.4 * len(counts)):
+            steady = self.steady_riders(t, len(counts))
+            if len(counts) >= self.min_frames and three >= max(3, 0.4 * len(counts)) and len(steady) >= 3:
                 out.append(Violation("triple_riding", t.id, round(min(0.99, three / len(counts)), 3),
-                                     best[0], best[2], best[1], {"max_riders": int(counts.max())}))
+                                     best[0], best[2], best[1],
+                                     {"max_riders": int(counts.max()), "steady_riders": len(steady)}))
             bare = t.data.get("bare")
             if bare:
                 b = np.array(bare)

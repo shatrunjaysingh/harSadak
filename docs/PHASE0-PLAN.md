@@ -436,3 +436,20 @@ Built for the real-road trial: see RUNNING-LIVE.md.
 
 Not done: a GPU, which the speed needs; a camera-side clock check for memory-card
 cameras (procedure only); SMS or WhatsApp alerts for silent cameras (screen only for now).
+
+## False triple-riding cases (measured 23 Dec 2026)
+
+Real dense traffic (Hyderabad, 56 s, phone in a car at a signal; truth: no triple riding,
+2 pillion riders without helmets) gave 19 false triple-riding cases with the first rule.
+- Each person counted on one bike only, crowded frames skipped: 19 to 9.
+- Riders counted by their heads, which must sit over the bike and be the same size as
+  the other riders (someone smaller is further back): 9 to 0.
+- Riders must also keep their place on the bike over time: no further change on this
+  clip, kept as a guard for moving traffic.
+- Wrong-side cases on the demo clips: unchanged (3 of 3).
+
+Not yet measured: whether real triple riding is still caught. Our clips have none; the
+unit test with a clean three-on-a-bike passes. Field footage from Jamshedpur and Ranchi
+must include real triple riding and riders without helmets, marked in truth files
+(FIELD-CAPTURE-GUIDE), before the rule is trusted. Autorickshaws read as motorcycles are
+still possible; teaching the detector Indian vehicles is the root fix.
