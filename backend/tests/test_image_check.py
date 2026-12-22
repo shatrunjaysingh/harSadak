@@ -14,6 +14,7 @@ class FakeIndicus:
     answer: dict = {}
     sent: list[tuple] = []
     types: list[dict] = []
+    refuse_types = False
 
     def __init__(self, *a, **k) -> None:
         pass
@@ -23,14 +24,22 @@ class FakeIndicus:
         fields = {k: {"value": v, "confidence": c, "ok": True} for k, (v, c) in FakeIndicus.answer.items()}
         return {"id": "ext-1", "status": "done", "model": "test-model", "fields": fields}
 
+    async def doc_type_exists(self, key):
+        return any(t["key"] == key for t in FakeIndicus.types)
+
     async def save_doc_type(self, body):
+        if FakeIndicus.refuse_types:
+            import httpx
+
+            raise httpx.HTTPStatusError("403", request=httpx.Request("PUT", "http://x"),
+                                        response=httpx.Response(403))
         FakeIndicus.types.append(body)
 
 
 @pytest.fixture
 async def ai_on(client, world, monkeypatch):
     monkeypatch.setattr(indicus_client, "IndicusClient", FakeIndicus)
-    FakeIndicus.sent, FakeIndicus.types = [], []
+    FakeIndicus.sent, FakeIndicus.types, FakeIndicus.refuse_types = [], [], False
     await login(client, world["users"]["admin"])
     await client.put("/api/v1/settings/integrations/indicus", json={
         "mode": "live", "config": {"base_url": "http://indicus.test", "workspace_id": "w"},
@@ -114,3 +123,20 @@ async def test_connection_test_sets_up_the_type_without_calling_a_model(client, 
     r = (await client.post("/api/v1/settings/integrations/indicus/test")).json()
     assert FakeIndicus.types and FakeIndicus.types[0]["key"] == "traffic_frame" and not FakeIndicus.sent
     assert r["last_test_ok"] and "traffic_frame" in r["last_test_message"]
+
+
+async def test_connection_test_with_a_key_that_cannot_make_types(client, world, ai_on, monkeypatch):
+    import httpx
+
+    from app.services import integrations
+
+    real = httpx.AsyncClient
+    healthy = httpx.MockTransport(lambda req: httpx.Response(200, json={"ok": True}))
+    monkeypatch.setattr(integrations.httpx, "AsyncClient", lambda **k: real(transport=healthy, **k))
+    await login(client, world["users"]["admin"])
+    FakeIndicus.refuse_types = True
+    r = (await client.post("/api/v1/settings/integrations/indicus/test")).json()
+    assert not r["last_test_ok"] and "scripts.indicus_setup" in r["last_test_message"]
+    FakeIndicus.types = [{"key": "traffic_frame"}]  # an Indicus admin ran the snippet
+    r = (await client.post("/api/v1/settings/integrations/indicus/test")).json()
+    assert r["last_test_ok"] and "is there" in r["last_test_message"]

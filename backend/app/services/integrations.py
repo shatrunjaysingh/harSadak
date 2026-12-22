@@ -207,9 +207,20 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
                 if ok and await feature_on(db, "ai_image_check"):
                     from app.services import image_check  # no model is called: this only defines the type
 
+                    key = image_check.doc_type(row)
                     try:
-                        await image_check.set_up(row)
-                        msg += f" Image check type '{image_check.doc_type(row)}' is set up."
+                        client = image_check._client(row)
+                        if await client.doc_type_exists(key):
+                            msg += f" Image check type '{key}' is there."
+                        else:
+                            await image_check.set_up(row, client)
+                            msg += f" Image check type '{key}' is set up."
+                    except httpx.HTTPStatusError as e:
+                        ok = False
+                        msg = (f"Indicus answered, but the image check type '{key}' is missing and this key may not "
+                               "create it. Run the setup snippet (uv run python -m scripts.indicus_setup) in Indicus "
+                               "as an admin." if e.response.status_code == 403 else
+                               f"Indicus answered, but the image check type could not be checked ({e.response.status_code}).")
                     except Exception as e:  # noqa: BLE001
                         ok, msg = False, f"Indicus answered, but the image check type could not be set up ({type(e).__name__})."
             except httpx.HTTPError as e:

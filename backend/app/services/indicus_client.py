@@ -68,6 +68,11 @@ class IndicusClient:
         r.raise_for_status()
         return r.json()
 
+    async def doc_type_exists(self, key: str) -> bool:
+        r = await self.http.get("/doc-engine/types")
+        r.raise_for_status()
+        return any(t.get("key") == key for t in r.json().get("types", []))
+
     async def save_doc_type(self, body: dict[str, Any]) -> None:
         r = await self.http.put(f"/doc-engine/types/{body['key']}", json=body)
         if r.status_code == 404:  # not there yet
