@@ -90,13 +90,13 @@ def jpeg(seed: int = 0) -> bytes:
 
 
 async def ingest(client: AsyncClient, camera: str, *, track: str = "t1", video: str = "v1.mp4", seed: int = 0,
-                 violation: str = "triple_riding", conf: float = 0.91) -> dict:
+                 violation: str = "triple_riding", conf: float = 0.91, extra: dict | None = None) -> dict:
     import json
 
     meta = {"camera_id": camera, "observed_at": "2026-12-22T10:00:00+05:30", "violation": violation,
             "confidence": conf, "track_id": track, "source_video": video, "frame_index": 10,
             "boxes": [{"label": "motorcycle", "box": [100, 100, 300, 400], "score": 0.9}],
-            "model_versions": {"detector": "test"}}
+            "model_versions": {"detector": "test"}, "extra": extra or {}}
     r = await client.post("/api/v1/ingest/detections", data={"meta": json.dumps(meta)},
                           files={"frame": ("f.jpg", jpeg(seed), "image/jpeg")}, headers=INGEST)
     assert r.status_code == 201, r.text

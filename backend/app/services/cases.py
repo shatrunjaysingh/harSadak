@@ -25,7 +25,7 @@ from app.core.offences import OFFENCES, REJECT_REASONS
 from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
 from app.services import challan_pdf, evidence_store, integrations, vehicle_registry
 
-CLOSED = {"approved", "rejected", "challan_issued", "warning_issued"}
+CLOSED = {"approved", "rejected", "challan_issued", "warning_issued", "ai_pending", "ai_cleared"}
 _NUMBER_LOCK = 7_400_212
 
 
@@ -104,7 +104,9 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
         case = Case(number=await _next_number(db, Case, "HS"), violation=d.violation, camera_id=d.camera_id,
                     jurisdiction_path=camera.jurisdiction_path,
                     observed_at=d.observed_at, confidence=d.confidence, confidence_band=band(d.confidence),
-                    status="needs_plate")
+                    # A helmet candidate waits for the AI second look before any officer sees it.
+                    status="ai_pending" if d.violation == "no_helmet" and (d.extra or {}).get("candidate")
+                    else "needs_plate")
         db.add(case)
         await db.flush()
     else:
@@ -122,7 +124,8 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
         detail={"case": case.number, "violation": d.violation, "confidence": d.confidence,
                 "frame_sha256": frame.sha256, "models": d.model_versions},
     )
-    if created and d.plate and (d.plate_confidence or 0) >= 0.9 and vehicle_registry.looks_valid(d.plate):
+    if (created and case.status != "ai_pending" and d.plate and (d.plate_confidence or 0) >= 0.9
+            and vehicle_registry.looks_valid(d.plate)):
         await _check_plate(db, case, d.plate, source="vision", actor=("service", "vision"))
     await db.commit()
     return await get_case(db, case.id), created
@@ -156,6 +159,19 @@ async def set_plate(db: AsyncSession, case: Case, plate: str, officer: Officer) 
     lk = await _check_plate(db, case, plate, source="officer", actor=("officer", str(officer.id)))
     await db.commit()
     return lk
+
+
+async def reopen(db: AsyncSession, case: Case, officer: Officer) -> Case:
+    """A spot check: an officer disagrees with the AI clearing a helmet candidate."""
+    if not rbac.can(officer.role, rbac.Permission.CASE_DECIDE):
+        raise CaseError("Your role cannot work on cases.")
+    if case.status != "ai_cleared":
+        raise CaseError("Only a case the AI cleared can be reopened.")
+    case.status = "needs_plate"
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="case.reopened",
+                       record_type="case", record_id=str(case.id), detail={"case": case.number})
+    await db.commit()
+    return case
 
 
 async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: str, reason_code: str | None,

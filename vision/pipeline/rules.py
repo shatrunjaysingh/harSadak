@@ -4,7 +4,10 @@ frames, never one lucky still, and keeps the clearest frame as evidence.
 - Triple riding: 3+ people on one motorcycle in enough of the frames it was seen.
 - Wrong side: a vehicle's whole track moves against its lane's direction.
 - No helmet: a rider whose head the helmet classifier calls bare over several frames.
-  Off until a helmet model is installed (see helmet.py); never guessed.
+  Without a helmet model this software cannot judge helmets. With `helmet_candidates`
+  it instead sends a two-wheeler whose riders are big enough to see, marked as a
+  *candidate*: the AI second look (backend, via Indicus) judges it, and only what it
+  sees, or is unsure about, reaches an officer. Never guessed here.
 """
 
 from __future__ import annotations
@@ -75,8 +78,10 @@ def box_dict(d: Det | Track, label: str | None = None, score: float | None = Non
 
 
 class Rules:
-    def __init__(self, lanes: list[Lane], frame_h: int, helmet=None, min_frames: int = 4) -> None:
+    def __init__(self, lanes: list[Lane], frame_h: int, helmet=None, min_frames: int = 4,
+                 helmet_candidates: bool = False, min_rider_px: int = 60) -> None:
         self.lanes, self.frame_h, self.helmet, self.min_frames = lanes, frame_h, helmet, min_frames
+        self.helmet_candidates, self.min_rider_px = helmet_candidates and helmet is None, min_rider_px
 
     def observe(self, frame_no: int, frame_blurred_fn, tracks: list[Track], dets: list[Det], raw_frame) -> None:
         """Called every processed frame with the tracks seen in it."""
@@ -118,6 +123,11 @@ class Rules:
                 if hits >= 3:
                     out.append(Violation("no_helmet", t.id, round(float(np.median(b[b >= 0.7])), 3),
                                          best[0], best[2], best[1]))
+            if self.helmet_candidates and not any(v.violation == "triple_riding" for v in out):
+                riders = [b for b in best[2] if b["label"] == "person"]
+                if riders and min(b["box"][3] - b["box"][1] for b in riders) >= self.min_rider_px:
+                    out.append(Violation("no_helmet", t.id, 0.3, best[0], best[2], best[1],
+                                         {"candidate": True, "riders": len(riders)}))
         if t.label in MOTOR and self.lanes:
             v = self.wrong_side(t)
             if v:

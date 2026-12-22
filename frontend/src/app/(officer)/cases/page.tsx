@@ -8,8 +8,9 @@ import { STATUS_LABEL, VIOLATION_LABEL, api, type CaseSummary } from "@/lib/api"
 
 const TABS = [
   { key: "needs_plate,ready_for_review,more_evidence", label: "To review" },
-  { key: "challan_issued,approved", label: "Approved" },
+  { key: "challan_issued,approved,warning_issued", label: "Approved" },
   { key: "rejected", label: "Rejected" },
+  { key: "ai_cleared", label: "Cleared by AI" },
   { key: "", label: "All" },
 ];
 

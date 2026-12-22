@@ -78,8 +78,10 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
               "Agent work: wording notices in Hindi and English, summaries, and later voice calls in Indian languages.",
               ("off", "live"), "off",
               (Field("base_url", "Indicus address", "e.g. https://indicus-ai.com"), Field("workspace_id", "Workspace ID"),
-               Field("notice_agent_id", "Notice agent ID")),
-              "API key", "An Indicus workspace and API key. Officers never sign in to Indicus."),
+               Field("notice_agent_id", "Notice agent ID"),
+               Field("vision_agent_id", "Image check agent ID", "An agent on a vision model hosted in India")),
+              "API key", "An Indicus workspace and API key, and an agent whose model can look at images. "
+                         "Officers never sign in to Indicus."),
 ]}
 
 FEATURES: dict[str, tuple[str, str, bool]] = {
@@ -87,6 +89,9 @@ FEATURES: dict[str, tuple[str, str, bool]] = {
     "patrol_plan": ("Random patrol plan", "Daily random posting of mobile cameras for supervisors.", True),
     "indicus_notices": ("Notices worded by Indicus",
                         "Indicus writes owner messages; without it the standard wording is used.", True),
+    "ai_image_check": ("AI second look at each case",
+                       "Indicus looks at the blurred, cropped frame: helmets, riders, plate. Advice to the officer "
+                       "only. Helmet candidates it clears never reach the queue.", True),
 }
 
 

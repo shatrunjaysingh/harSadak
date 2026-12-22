@@ -21,7 +21,7 @@ router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(requir
 
 # Audit fields an officer may see in a case's history. Anything else in an entry's
 # detail stays out of the response.
-HISTORY_FIELDS = ("case", "violation", "confidence", "plate", "found", "reason", "challan", "officer", "badge")
+HISTORY_FIELDS = ("case", "violation", "confidence", "plate", "found", "reason", "challan", "officer", "badge", "outcome")
 
 
 def summary(c: Case) -> dict[str, Any]:
@@ -64,6 +64,7 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
                    "device_approval_ref": c.camera.device_approval_ref},
         "offence": {"label": o.label, "label_hi": o.label_hi, "section": o.section, "fine_inr": o.fine_inr},
         "evidence_hashes": cases.evidence_hashes(c),
+        "ai_check": c.ai_check,
         "detections": [
             {"id": str(d.id), "observed_at": d.observed_at.isoformat(), "confidence": round(d.confidence, 3),
              "track_id": d.track_id, "boxes": d.boxes, "model_versions": d.model_versions,
@@ -122,6 +123,16 @@ async def set_plate(case_id: uuid.UUID, body: PlateIn, db: DbSession, officer: C
     c = await case_or_404(db, officer, case_id)
     lk = await cases.set_plate(db, c, body.plate, officer)
     return {"plate": lk.plate, "found": lk.found, "vehicle": lk.vehicle, "status": c.status}
+
+
+@router.post("/{case_id}/reopen")
+async def reopen(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    c = await case_or_404(db, officer, case_id)
+    try:
+        await cases.reopen(db, c, officer)
+    except cases.CaseError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    return {"status": c.status}
 
 
 class DecisionIn(BaseModel):

@@ -370,3 +370,14 @@ Administrators mark areas as pilot or control, with a start date, and load month
 ## Random patrol and buses
 
 The patrol plan is a daily random draw of sites, weighted by deaths (Queensland Random Road Watch). It cannot be predicted from earlier days. Bus-mounted cameras (Hayden AI) use the same ingest path. Each bus is a "camera" whose area is the depot's district. This is planned and not yet built.
+
+## Rollout order and the AI second look (decided 22 Dec 2026)
+
+- **First: Ranchi city and Jamshedpur** (East Singhbhum: Zone 1 Bistupur–Sakchi, Zone 2 Mango–Jugsalai). **Then Dhanbad.** Until its own rollout, Dhanbad is a fair *control* area for measuring the first two.
+- **No training needed to start; no GPUs of our own.** The free detector runs on ordinary computers and only picks *candidates*. For each candidate, Indicus shows one cropped, face-blurred frame to the vision model chosen in Indicus (`vision_agent_id`). It answers: riders, helmets, wrong way, plate.
+  - It is advice to the officer. A plate it reads is only a suggestion, checked against VAHAN like any other.
+  - It can close a *helmet candidate* it clearly finds fine (`ai_cleared`). Those never reach the queue, and officers can reopen them for spot checks.
+  - It never approves, fines or warns.
+  - Cost is capped at the camera: `--helmet-candidates N` sends at most N two-wheelers a minute.
+- **Training later**, from officers' approve/reject decisions. It takes a few hours on rented cloud GPUs, paid by the hour, and only lowers the per-case model cost.
+- **Needed in Indicus first:** agents read attached files as text, so a vision model cannot yet *see* an attached image. Indicus's `read` tool must return images as image content.

@@ -65,6 +65,21 @@ export type CaseDetail = Omit<CaseSummary, "detections"> & {
   camera: { id: string; name: string; place: string; kind: string; device_approval_ref: string | null };
   offence: { label: string; label_hi: string; section: string; fine_inr: number };
   evidence_hashes: string[];
+  ai_check: null | {
+    status: "done" | "failed" | "unavailable";
+    outcome?: "yes" | "no" | "unsure";
+    error?: string;
+    answer?: {
+      two_wheeler: boolean | null;
+      riders: number | null;
+      riders_without_helmet: number | null;
+      wrong_side: boolean | null;
+      plate: string;
+      plate_readable: boolean;
+      violation_seen: string;
+      note: string;
+    };
+  };
   lookup: null | { plate: string; found: boolean; vehicle: Record<string, string> | null; source: string; looked_up_at: string };
   decisions: { decision: string; reason_code: string | null; reason_text: string | null; officer: string; badge_no: string; decided_at: string }[];
   challan: null | { id: string; number: string; demo: boolean; pdf_sha256: string; issued_at: string };
@@ -116,6 +131,7 @@ export const api = {
     return call<CaseSummary[]>(`/cases${q.size ? `?${q}` : ""}`);
   },
   case: (id: string) => call<CaseDetail>(`/cases/${id}`),
+  reopen: (id: string) => call<{ status: string }>(`/cases/${id}/reopen`, { method: "POST" }),
   setPlate: (id: string, plate: string) =>
     call<{ plate: string; found: boolean; vehicle: Record<string, string> | null; status: string }>(`/cases/${id}/plate`, {
       method: "POST",
@@ -230,6 +246,8 @@ export const STATUS_LABEL: Record<string, string> = {
   rejected: "Rejected",
   challan_issued: "Challan issued",
   warning_issued: "Warning (warning period)",
+  ai_pending: "Waiting for AI look",
+  ai_cleared: "Cleared by AI",
 };
 
 export const PRODUCT_NAME = process.env.NEXT_PUBLIC_PRODUCT_NAME || "HarSadak";

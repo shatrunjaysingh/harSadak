@@ -6,6 +6,9 @@ export const STATUS_BADGE: Record<string, string> = {
   challan_issued: "badge-success",
   approved: "badge-success",
   rejected: "badge",
+  warning_issued: "badge-success",
+  ai_cleared: "badge",
+  ai_pending: "badge",
 };
 
 export const when = (iso: string) =>

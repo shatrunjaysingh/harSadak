@@ -57,13 +57,18 @@ CASES = [
     ("DEMO-RNC-Z2-01", "no_helmet", 2, 0, 0.95),
     ("DEMO-RNC-Z2-01", "triple_riding", 3, 1, 0.64),
     ("DEMO-DHN-Z1-01", "no_helmet", 1, 0, 0.9),
+    ("DEMO-ESB-Z1-01", "triple_riding", 3, 0, 0.86),
+    ("DEMO-ESB-Z1-01", "no_helmet", 2, 1, 0.9),
+    ("DEMO-ESB-Z2-01", "no_helmet", 1, 0, 0.82),
 ]
 
 
-def main(base: str) -> None:
+def main(base: str, only: str = "") -> None:
     now = datetime.now(IST)
     with httpx.Client(base_url=base, headers={"Authorization": f"Bearer {settings.ingest_token}"}) as c:
         for n, (cam, violation, riders, helmets, conf) in enumerate(CASES):
+            if only and not cam.startswith(only):
+                continue
             for k in range(2):  # two frames of the same vehicle
                 jpg, boxes = frame(n * 10 + k, riders, helmets)
                 meta = {"camera_id": cam, "observed_at": (now - timedelta(minutes=40 * n - k)).isoformat(),
@@ -73,8 +78,9 @@ def main(base: str) -> None:
                 r = c.post("/api/v1/ingest/detections", data={"meta": json.dumps(meta)},
                            files={"frame": ("frame.jpg", jpg, "image/jpeg")})
                 r.raise_for_status()
-    print(f"Posted {len(CASES)} synthetic cases.")
+    print("Posted the synthetic cases" + (f" for {only}." if only else "."))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8010")
+    # uv run python -m scripts.demo_cases [BASE_URL] [CAMERA_PREFIX, e.g. DEMO-ESB]
+    main(sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8010", sys.argv[2] if len(sys.argv) > 2 else "")

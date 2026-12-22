@@ -26,6 +26,10 @@ AREAS = [
     ("JH/RNC", "Ranchi district", "district"),
     ("JH/RNC/Z1", "Ranchi Zone 1 (city centre)", "zone"),
     ("JH/RNC/Z2", "Ranchi Zone 2 (Kanke Road)", "zone"),
+    ("JH/ESB", "East Singhbhum (Jamshedpur)", "district"),
+    ("JH/ESB/Z1", "Jamshedpur Zone 1 (Bistupur, Sakchi)", "zone"),
+    ("JH/ESB/Z2", "Jamshedpur Zone 2 (Mango, Jugsalai)", "zone"),
+    # Second phase. Until then a fair control area for measuring the first two.
     ("JH/DHN", "Dhanbad district", "district"),
     ("JH/DHN/Z1", "Dhanbad Zone 1", "zone"),
 ]
@@ -41,6 +45,8 @@ CAMERAS = [
     ("DEMO-RNC-Z1-01", "Demo roadside camera 1", "Ranchi Zone 1, demo location A", "JH/RNC/Z1"),
     ("DEMO-RNC-Z2-01", "Demo roadside camera 2", "Ranchi Zone 2, demo location B", "JH/RNC/Z2"),
     ("DEMO-DHN-Z1-01", "Demo roadside camera 3", "Dhanbad Zone 1, demo location C", "JH/DHN/Z1"),
+    ("DEMO-ESB-Z1-01", "Demo roadside camera 4", "Jamshedpur Zone 1, demo location D", "JH/ESB/Z1"),
+    ("DEMO-ESB-Z2-01", "Demo roadside camera 5", "Jamshedpur Zone 2, demo location E", "JH/ESB/Z2"),
 ]
 
 # Invented demo sites. Real ones come from the traffic police and IRAD black spots.
@@ -52,6 +58,10 @@ SITES = [
     ("Demo site: bus stand", "JH/RNC/Z2", 1.0, ""),
     ("Demo site: hospital road", "JH/RNC/Z2", 1.5, ""),
     ("Demo site: coal road crossing", "JH/DHN/Z1", 3.0, "Heavy vehicles and two-wheelers mixed"),
+    ("Demo site: main road crossing", "JH/ESB/Z1", 3.0, "Office and college traffic, many two-wheelers"),
+    ("Demo site: market roundabout", "JH/ESB/Z1", 2.0, "Triple riding in the evening"),
+    ("Demo site: river bridge", "JH/ESB/Z2", 3.0, "High speed, no helmets"),
+    ("Demo site: highway service road", "JH/ESB/Z2", 2.0, "Wrong-side riding"),
 ]
 
 OFFICERS = [
@@ -59,10 +69,15 @@ OFFICERS = [
     ("reviewer.rnc2", "Demo Reviewer Two", "Sub-Inspector (Traffic)", "DEMO-102", "reviewer", "JH/RNC/Z2"),
     ("supervisor.rnc", "Demo Supervisor", "DSP (Traffic), Ranchi", "DEMO-201", "supervisor", "JH/RNC"),
     ("reviewer.dhn1", "Demo Reviewer Three", "Sub-Inspector (Traffic)", "DEMO-103", "reviewer", "JH/DHN/Z1"),
+    ("supervisor.dhn", "Demo Supervisor Dhanbad", "DSP (Traffic), Dhanbad", "DEMO-202", "supervisor", "JH/DHN"),
     ("admin.state", "Demo State Admin", "Transport Department", "DEMO-301", "state_admin", "JH"),
     ("admin.rnc", "Demo District Admin", "Traffic Police, Ranchi", "DEMO-302", "admin", "JH/RNC"),
     ("reviewer.rnc1b", "Demo Reviewer Four", "Sub-Inspector (Traffic)", "DEMO-104", "reviewer", "JH/RNC/Z1"),
     ("auditor.state", "Demo Auditor", "Accountant General's office", "DEMO-401", "auditor", "JH"),
+    ("reviewer.esb1", "Demo Reviewer Five", "Sub-Inspector (Traffic)", "DEMO-105", "reviewer", "JH/ESB/Z1"),
+    ("reviewer.esb2", "Demo Reviewer Six", "Sub-Inspector (Traffic)", "DEMO-106", "reviewer", "JH/ESB/Z2"),
+    ("supervisor.esb", "Demo Supervisor Jamshedpur", "DSP (Traffic), Jamshedpur", "DEMO-203", "supervisor", "JH/ESB"),
+    ("admin.esb", "Demo District Admin Jamshedpur", "Traffic Police, Jamshedpur", "DEMO-303", "admin", "JH/ESB"),
 ]
 
 
@@ -75,8 +90,9 @@ async def main() -> None:
         for cid, name, place, path in CAMERAS:
             if await db.get(Camera, cid) is None:
                 db.add(Camera(id=cid, name=name, place=place, jurisdiction_path=path, kind="demo", lanes=TWO_WAY))
-        if not (await db.execute(select(PatrolSite).limit(1))).first():
-            for name, path, weight, note in SITES:
+        have = set((await db.execute(select(PatrolSite.name))).scalars())
+        for name, path, weight, note in SITES:
+            if name not in have:
                 db.add(PatrolSite(name=name, jurisdiction_path=path, weight=weight, note=note))
         for username, full, desig, badge, role, path in OFFICERS:
             exists = (await db.execute(select(Officer).where(Officer.username == username))).scalar_one_or_none()

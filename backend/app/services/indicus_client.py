@@ -6,6 +6,8 @@ Indicus. Indicus runs each agent on whichever model its workspace is set to use.
 Endpoints (Indicus backend, app/api/v1/runs.py):
   POST {prefix}/agents/{agent_id}/runs   {"input": str, "payload": {...}} → RunOut (202)
   GET  {prefix}/runs/{run_id}                                            → RunOut
+  POST {prefix}/attachments  (multipart "file")                          → {"id": …}
+  Runs take "attachment_ids"; Indicus copies those files into the run's workspace.
 Headers: Authorization: Bearer <api key>, X-Workspace-Id: <workspace uuid>.
 
 Nothing an agent returns is final: drafts are shown to an officer, and challans are
@@ -52,9 +54,17 @@ class IndicusClient:
             timeout=30,
         )
 
+    async def upload(self, filename: str, data: bytes, content_type: str) -> str:
+        r = await self.http.post("/attachments", files={"file": (filename, data, content_type)})
+        r.raise_for_status()
+        return r.json()["id"]
+
     async def run_agent(self, agent_id: str, text: str, payload: dict[str, Any] | None = None, *,
-                        wait_s: float = 120) -> RunResult:
-        r = await self.http.post(f"/agents/{agent_id}/runs", json={"input": text, "payload": payload or {}})
+                        wait_s: float = 120, attachment_ids: list[str] | None = None) -> RunResult:
+        body: dict[str, Any] = {"input": text, "payload": payload or {}}
+        if attachment_ids:
+            body["attachment_ids"] = attachment_ids
+        r = await self.http.post(f"/agents/{agent_id}/runs", json=body)
         r.raise_for_status()
         run = r.json()
         deadline, delay = time.monotonic() + wait_s, 1.0

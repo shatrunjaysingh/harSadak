@@ -12,6 +12,8 @@ import { BAND_BADGE, STATUS_BADGE, when } from "@/lib/format";
 const OPEN = new Set(["needs_plate", "ready_for_review", "more_evidence"]);
 
 const ACTION: Record<string, string> = {
+  "case.ai_checked": "AI second look",
+  "case.reopened": "Reopened after AI clearing",
   "case.created": "Case created from a detection",
   "case.detection_added": "Another frame added",
   "case.plate_checked": "Plate checked against the registry",
@@ -82,7 +84,8 @@ export default function CasePage() {
             <div className="text-xs2 text-muted">Device approval: {c.camera.device_approval_ref ?? "not recorded (demo device)"}</div>
           </div>
 
-          <PlateCard c={c} editable={canDecide} onDone={load} />
+          <AiCheckCard c={c} editable={canDecide} onDone={load} />
+          <PlateCard key={c.ai_check?.status ?? "none"} c={c} editable={canDecide} onDone={load} />
           <Checks c={c} />
 
           {canDecide ? (
@@ -172,7 +175,52 @@ function Notice({ caseId }: { caseId: string }) {
   );
 }
 
+/** What the AI second look saw. Advice only: the officer still checks and decides. */
+function AiCheckCard({ c, editable, onDone }: { c: CaseDetail; editable: boolean; onDone: () => void }) {
+  const ai = c.ai_check;
+  const [error, setError] = useState<string | null>(null);
+  if (!ai) return null;
+  if (ai.status !== "done" || !ai.answer) {
+    return (
+      <div className="card p-4 text-sm2">
+        <div className="label">AI second look</div>
+        <span className="text-muted">
+          {ai.status === "unavailable" ? "Not connected, so an officer looks at every case." : "The AI could not answer for this case. Judge the frames yourself."}
+        </span>
+      </div>
+    );
+  }
+  const a = ai.answer;
+  const said = ai.outcome === "yes" ? "Sees the violation" : ai.outcome === "no" ? "Does not see the violation" : "Not sure";
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between">
+        <div className="label">AI second look</div>
+        <span className={ai.outcome === "yes" ? "badge-warning" : ai.outcome === "no" ? "badge-success" : "badge"}>{said}</span>
+      </div>
+      <ul className="mt-1 space-y-0.5 text-sm2">
+        {a.riders != null && <li>Riders: {a.riders}</li>}
+        {a.riders_without_helmet != null && <li>Without a helmet: {a.riders_without_helmet}</li>}
+        {a.wrong_side != null && <li>Going the wrong way: {a.wrong_side ? "yes" : "no"}</li>}
+        <li>Plate: {a.plate_readable ? <span className="mono">{a.plate}</span> : <span className="text-muted">not readable</span>}</li>
+        {a.note && <li className="text-muted">{a.note}</li>}
+      </ul>
+      {c.status === "ai_cleared" && editable && (
+        <div className="mt-3">
+          <p className="text-xs2 text-muted">Closed without reaching the queue. If you see a violation in the frames, reopen it.</p>
+          <button className="btn-secondary mt-2" onClick={async () => {
+            try { await api.reopen(c.id); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "Failed."); }
+          }}>Reopen for review</button>
+          {error && <p className="mt-1 text-sm2 text-danger">{error}</p>}
+        </div>
+      )}
+      <p className="mt-2 text-xs2 text-muted">Advice only, from a model that can be wrong. Look at the frames and decide yourself.</p>
+    </div>
+  );
+}
+
 function PlateCard({ c, editable, onDone }: { c: CaseDetail; editable: boolean; onDone: () => void }) {
+  const suggested = c.ai_check?.answer?.plate_readable ? c.ai_check.answer.plate : "";
   const [plate, setPlate] = useState(c.plate ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,6 +259,11 @@ function PlateCard({ c, editable, onDone }: { c: CaseDetail; editable: boolean; 
         </form>
       ) : (
         <div className="mono font-medium">{c.plate ?? "—"}</div>
+      )}
+      {editable && !c.plate && suggested && plate !== suggested && (
+        <button className="mt-2 text-sm2" style={{ color: "var(--accent)" }} onClick={() => setPlate(suggested)}>
+          Use the AI reading <span className="mono">{suggested}</span>, then compare it with the frame
+        </button>
       )}
       {error && <p className="mt-2 text-sm2 text-danger">{error}</p>}
       {c.lookup && (

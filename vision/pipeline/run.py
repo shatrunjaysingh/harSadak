@@ -44,6 +44,8 @@ def main() -> None:
     ap.add_argument("--post", action="store_true", help="send violations to the backend")
     ap.add_argument("--max-seconds", type=float, default=0)
     ap.add_argument("--tiles", type=int, default=0, help="tile size in pixels, e.g. 640 or 320 (zooms in for wide or high cameras)")
+    ap.add_argument("--helmet-candidates", type=int, default=0, metavar="PER_MINUTE",
+                    help="with no helmet model: send up to N two-wheelers a minute for the AI second look (each costs a model call)")
     a = ap.parse_args()
 
     cap = cv2.VideoCapture(str(a.video))
@@ -58,9 +60,10 @@ def main() -> None:
     if a.tiles:
         detector = TiledDetector(Detector(conf=0.3), tile=a.tiles, overlap=a.tiles // 5)
     tracker = Tracker(MOTOR)  # vehicles are tracked; riders are matched to them each frame
-    rules = Rules(lanes, h, helmet=helmet)
+    rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0)
+    budget: dict[int, int] = {}  # minute of video -> candidates sent, to cap the model calls
     versions = {"detector": detector.version(), "faces": "yunet-2023mar+head-fallback",
-                "helmet": "helmet.onnx" if helmet else "off", "rules": "v1"}
+                "helmet": "helmet.onnx" if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1"}
 
     OUT.mkdir(exist_ok=True)
     stem = a.video.stem
@@ -72,6 +75,11 @@ def main() -> None:
     def settle(ended):
         for t in ended:
             for v in rules.finish(t):
+                if v.extra.get("candidate"):
+                    minute = int(v.frame_index / fps // 60)
+                    if budget.get(minute, 0) >= a.helmet_candidates:
+                        continue
+                    budget[minute] = budget.get(minute, 0) + 1
                 at = start + timedelta(seconds=v.frame_index / fps)
                 rec = {"violation": v.violation, "track": v.track_id, "confidence": v.confidence,
                        "frame": v.frame_index, "at": at.isoformat(), **v.extra}

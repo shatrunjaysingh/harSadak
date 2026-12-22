@@ -32,7 +32,9 @@ class Case(Base):
     confidence: Mapped[float] = mapped_column(Float)
     confidence_band: Mapped[str] = mapped_column(String(8))  # high · medium · low
     plate: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    plate_source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # vision · officer
+    plate_source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # vision · officer · ai
+    #: The AI second look (services/image_check.py): advice for the officer, never a decision.
+    ai_check: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

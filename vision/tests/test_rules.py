@@ -93,3 +93,22 @@ def test_faces_are_blurred(tmp_path):
     head = (slice(300, 344), slice(529, 571))
     assert out[head].std() < img[head].std() * 0.6
     assert (out[600:700, 100:200] == img[600:700, 100:200]).all()  # elsewhere untouched
+
+
+def test_helmet_candidates_only_when_asked_and_riders_are_big_enough():
+    two = [[bike(500 + i * 5), person(520 + i * 5), person(580 + i * 5)] for i in range(8)]
+    assert run(two) == []
+
+    def run_c(frames, min_px=60):
+        tr, rules = Tracker({"motorcycle"}), Rules([], 720, helmet_candidates=True, min_rider_px=min_px)
+        found = []
+        for i, dets in enumerate(frames):
+            active, _ = tr.update(i, dets)
+            rules.observe(i, lambda: FRAME, active, dets, FRAME)
+        for t in tr.flush():
+            found += rules.finish(t)
+        return found
+
+    got = run_c(two)
+    assert [(v.violation, v.extra["candidate"]) for v in got] == [("no_helmet", True)]
+    assert run_c(two, min_px=400) == []  # too far away to judge: not sent
