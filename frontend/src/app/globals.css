@@ -1428,3 +1428,14 @@ input[type="date"].input:hover::-webkit-calendar-picker-indicator {
 .res-card { border-left: 3px solid var(--tone); }
 .res-pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-weight: 600;
   color: var(--tone); background: color-mix(in srgb, var(--tone) 13%, transparent); }
+
+/* ---- Hindi on the officer screens (lib/i18n.tsx sets <html lang="hi">). The mono face has no
+   Devanagari, and tracked-out letters break conjuncts, so labels and badges use the text face. */
+html:lang(hi) .label,
+html:lang(hi) .badge, html:lang(hi) .badge-success, html:lang(hi) .badge-warning, html:lang(hi) .badge-danger,
+html:lang(hi) .badge-info, html:lang(hi) .badge-accent, html:lang(hi) .badge-jade {
+  font-family: var(--font-sans), "Noto Sans Devanagari", "Kohinoor Devanagari", "Mangal", sans-serif;
+  letter-spacing: normal;
+}
+html:lang(hi) .label { font-size: var(--text-xs); }
+html:lang(hi) .mono { font-family: var(--font-mono), ui-monospace, monospace; }

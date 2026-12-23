@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { BAND_BADGE, STATUS_BADGE, when } from "@/lib/format";
 import { STATUS_LABEL, VIOLATION_LABEL, api, type CaseSummary } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const TABS = [
   { key: "needs_plate,ready_for_review,more_evidence", label: "To review" },
@@ -16,6 +17,7 @@ const TABS = [
 
 export default function CasesPage() {
   const { area } = useOfficer();
+  const t = useT();
   const [tab, setTab] = useState(TABS[0].key);
   const [rows, setRows] = useState<CaseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,13 +29,13 @@ export default function CasesPage() {
 
   return (
     <div className="animate-fade">
-      <h1 className="h-page">Cases</h1>
-      <p className="subtle mt-1">Each one was found by a camera and waits for an officer. Nothing is issued until you approve it.</p>
+      <h1 className="h-page">{t("Cases")}</h1>
+      <p className="subtle mt-1">{t("Each one was found by a camera and waits for an officer. Nothing is issued until you approve it.")}</p>
 
       <div className="seg mt-5 inline-flex">
-        {TABS.map((t) => (
-          <button key={t.label} aria-pressed={tab === t.key} onClick={() => setTab(t.key)} className="filter-chip">
-            {t.label}
+        {TABS.map((x) => (
+          <button key={x.label} aria-pressed={tab === x.key} onClick={() => setTab(x.key)} className="filter-chip">
+            {t(x.label)}
           </button>
         ))}
       </div>
@@ -44,13 +46,13 @@ export default function CasesPage() {
         <table className="w-full text-sm2">
           <thead>
             <tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
-              <th className="px-4 py-2.5 font-medium">Case</th>
-              <th className="px-4 py-2.5 font-medium">Violation</th>
-              <th className="px-4 py-2.5 font-medium">Where</th>
-              <th className="px-4 py-2.5 font-medium">When (IST)</th>
-              <th className="px-4 py-2.5 font-medium">Plate</th>
-              <th className="px-4 py-2.5 font-medium">Confidence</th>
-              <th className="px-4 py-2.5 font-medium">Status</th>
+              <th className="px-4 py-2.5 font-medium">{t("Case")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("Violation")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("Where")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("When (IST)")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("Plate")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("Confidence")}</th>
+              <th className="px-4 py-2.5 font-medium">{t("Status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -61,22 +63,22 @@ export default function CasesPage() {
                     {c.number}
                   </Link>
                 </td>
-                <td className="px-4 py-2.5">{VIOLATION_LABEL[c.violation] ?? c.violation}</td>
+                <td className="px-4 py-2.5">{t(VIOLATION_LABEL[c.violation] ?? c.violation)}</td>
                 <td className="px-4 py-2.5">{c.place}</td>
                 <td className="px-4 py-2.5 tabular-nums">{when(c.observed_at)}</td>
                 <td className="mono px-4 py-2.5">{c.plate ?? <span className="text-muted">—</span>}</td>
                 <td className="px-4 py-2.5">
-                  <span className={BAND_BADGE[c.confidence_band]}>{c.confidence_band}</span>
+                  <span className={BAND_BADGE[c.confidence_band]}>{t(c.confidence_band)}</span>
                 </td>
                 <td className="px-4 py-2.5">
-                  <span className={STATUS_BADGE[c.status] ?? "badge"}>{STATUS_LABEL[c.status] ?? c.status}</span>
+                  <span className={STATUS_BADGE[c.status] ?? "badge"}>{t(STATUS_LABEL[c.status] ?? c.status)}</span>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {rows && rows.length === 0 && <p className="px-4 py-10 text-center subtle">No cases here.</p>}
-        {!rows && !error && <p className="px-4 py-10 text-center subtle">Loading…</p>}
+        {rows && rows.length === 0 && <p className="px-4 py-10 text-center subtle">{t("No cases here.")}</p>}
+        {!rows && !error && <p className="px-4 py-10 text-center subtle">{t("Loading…")}</p>}
       </div>
     </div>
   );

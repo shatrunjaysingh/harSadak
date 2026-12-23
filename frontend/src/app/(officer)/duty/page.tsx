@@ -4,6 +4,7 @@ import { Crosshair, MapPin, Power } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fleetApi, type Duty, type GpsFix } from "@/lib/api";
 import { clockOffset } from "@/lib/recorder";
+import { useLang, useT } from "@/lib/i18n";
 
 const SEND_EVERY_MS = 10_000;
 const MAX_QUEUE = 4 * 3600;
@@ -39,6 +40,8 @@ export default function DutyPage() {
   const [flash, setFlash] = useState<string | null>(null);
   const queue = useRef<GpsFix[]>([]);
   const markQueue = useRef<{ at: string; violation: string; lat?: number; lon?: number }[]>([]);
+  const t = useT();
+  const lang = useLang();
 
   const load = useCallback(() => {
     fleetApi.duty().then(setDuty, (e) => setProblem(e.message));
@@ -66,7 +69,7 @@ export default function DutyPage() {
           setQueued(queue.current.length);
         }
       },
-      (e) => setProblem(e.code === e.PERMISSION_DENIED ? "Location is not allowed. Allow it for this site in the browser settings." : "No GPS signal yet."),
+      (e) => setProblem(t(e.code === e.PERMISSION_DENIED ? "Location is not allowed. Allow it for this site in the browser settings." : "No GPS signal yet.")),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 },
     ) : null;
     const send = setInterval(async () => {
@@ -97,7 +100,7 @@ export default function DutyPage() {
     try {
       setDuty(await fleetApi.start(onFoot ? { bodycam_id: bodycam, clock_offset_ms: offset ?? null } : { vehicle_id: vehicle, clock_offset_ms: offset ?? null }));
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Could not start.");
+      setProblem(e instanceof Error ? e.message : t("Could not start."));
     } finally {
       setBusy(false);
     }
@@ -111,7 +114,7 @@ export default function DutyPage() {
       setDuty(null);
       setSent(0);
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Could not end the shift.");
+      setProblem(e instanceof Error ? e.message : t("Could not end the shift."));
     } finally {
       setBusy(false);
     }
@@ -127,39 +130,40 @@ export default function DutyPage() {
     fleetApi.mark(m).then((r) => setDuty((d) => (d ? { ...d, marks: r.marks } : d)), () => { markQueue.current.push(m); });
   }
 
-  const clockText = offset === undefined ? "Checking the phone's clock…" : offset === null ? "Phone clock not checked (no network)."
-    : Math.abs(offset) <= 2000 ? "Phone clock is right." : `Phone clock is ${Math.round(Math.abs(offset) / 1000)} s ${offset > 0 ? "fast" : "slow"}: corrected.`;
+  const clockText = offset === undefined ? t("Checking the phone's clock…") : offset === null ? t("Phone clock not checked (no network).")
+    : Math.abs(offset) <= 2000 ? t("Phone clock is right.")
+    : t(offset > 0 ? "Phone clock is {s} s fast: corrected." : "Phone clock is {s} s slow: corrected.", { s: Math.round(Math.abs(offset) / 1000) });
   const good = last && (last.accuracy_m ?? 99) <= 30;
 
-  if (duty === undefined) return <div className="subtle">Loading…</div>;
+  if (duty === undefined) return <div className="subtle">{t("Loading…")}</div>;
 
   if (!duty) {
     return (
       <div className="animate-fade max-w-md">
-        <h1 className="h-page">Go on duty</h1>
-        <p className="subtle mt-1">Plug the phone in and keep this screen open for the whole shift.</p>
+        <h1 className="h-page">{t("Go on duty")}</h1>
+        <p className="subtle mt-1">{t("Plug the phone in and keep this screen open for the whole shift.")}</p>
         <div className="card mt-5 space-y-4 p-4">
           <div className="flex gap-2">
-            <button className={!onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(false)}>Patrol vehicle</button>
-            <button className={onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(true)}>On foot, body camera</button>
+            <button className={!onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(false)}>{t("Patrol vehicle")}</button>
+            <button className={onFoot ? "btn-primary flex-1" : "btn-secondary flex-1"} onClick={() => setOnFoot(true)}>{t("On foot, body camera")}</button>
           </div>
           {onFoot ? (
             <div>
-              <label className="label" htmlFor="bc">Body camera number</label>
-              <input id="bc" className="input mono" value={bodycam} onChange={(e) => setBodycam(e.target.value)} maxLength={64} placeholder="e.g. BWC-0142" />
+              <label className="label" htmlFor="bc">{t("Body camera number")}</label>
+              <input id="bc" className="input mono" value={bodycam} onChange={(e) => setBodycam(e.target.value)} maxLength={64} placeholder={t("e.g. {x}", { x: "BWC-0142" })} />
             </div>
           ) : (
             <div>
-              <label className="label" htmlFor="v">Vehicle</label>
+              <label className="label" htmlFor="v">{t("Vehicle")}</label>
               <select id="v" className="input" value={vehicle} onChange={(e) => setVehicle(e.target.value)}>
-                <option value="">{vehicles.length ? "Choose…" : "No vehicles in your area"}</option>
+                <option value="">{t(vehicles.length ? "Choose…" : "No vehicles in your area")}</option>
                 {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration} · {v.name}</option>)}
               </select>
             </div>
           )}
           <p className="text-sm2 text-muted">{clockText}</p>
           <button className="btn-primary w-full" disabled={busy || (onFoot ? !bodycam.trim() : !vehicle)} onClick={start}>
-            <Power size={16} /> {busy ? "Starting…" : "Start shift"}
+            <Power size={16} /> {t(busy ? "Starting…" : "Start shift")}
           </button>
           {problem && <p className="text-sm2 text-danger" role="alert">{problem}</p>}
         </div>
@@ -171,61 +175,61 @@ export default function DutyPage() {
   return (
     <div className="animate-fade max-w-md space-y-4">
       <div>
-        <h1 className="h-page">On duty</h1>
+        <h1 className="h-page">{t("On duty")}</h1>
         <p className="subtle mt-1">
-          {duty.vehicle ? `${duty.vehicle.registration} · ${duty.vehicle.name}` : `On foot · body camera ${duty.bodycam_id}`}
-          {" · since "}{new Date(duty.started_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
+          {duty.vehicle ? `${duty.vehicle.registration} · ${duty.vehicle.name}` : t("On foot · body camera {id}", { id: duty.bodycam_id ?? "" })}
+          {` · ${t("since")} `}{new Date(duty.started_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
         </p>
       </div>
 
       {a ? (
         <div className="card p-4">
-          <div className="label">Today&apos;s posting</div>
+          <div className="label">{t("Today's posting")}</div>
           <div className="text-lg font-semibold">{a.site}</div>
-          <p className="text-sm2">{a.shift}, {a.window} · stay {a.stay_minutes} minutes</p>
+          <p className="text-sm2">{t(a.shift)}, {a.window} · {t("stay {n} minutes", { n: a.stay_minutes })}</p>
           {a.note && <p className="mt-1 text-sm2 text-muted">{a.note}</p>}
           {a.lat != null && a.lon != null && (
-            <a className="btn-secondary mt-3 w-full" href={`geo:${a.lat},${a.lon}?q=${a.lat},${a.lon}`}><MapPin size={15} /> Open in the phone&apos;s map</a>
+            <a className="btn-secondary mt-3 w-full" href={`geo:${a.lat},${a.lon}?q=${a.lat},${a.lon}`}><MapPin size={15} /> {t("Open in the phone's map")}</a>
           )}
-          <p className="mt-2 text-xs2 text-muted">Confidential. Do not share where you are posted.</p>
+          <p className="mt-2 text-xs2 text-muted">{t("Confidential. Do not share where you are posted.")}</p>
         </div>
       ) : (
-        <div className="card p-4 text-sm2 text-muted">No posting from today&apos;s plan. Follow your supervisor&apos;s instructions.</div>
+        <div className="card p-4 text-sm2 text-muted">{t("No posting from today's plan. Follow your supervisor's instructions.")}</div>
       )}
 
       <div className="card p-4">
-        <div className="label">I see a violation</div>
+        <div className="label">{t("I see a violation")}</div>
         <div className="grid grid-cols-2 gap-2">
           {MARKS.map(([k, label, hi]) => (
-            <button key={k} onClick={() => mark(k, label)} className="flex h-20 flex-col items-center justify-center rounded-lg font-semibold"
+            <button key={k} onClick={() => mark(k, lang === "hi" ? hi : label)} className="flex h-20 flex-col items-center justify-center rounded-lg font-semibold"
               style={{ background: "var(--accent-soft, #fff4e5)", border: "1px solid var(--accent)" }}>
-              <span className="flex items-center gap-1.5"><Crosshair size={16} /> {label}</span>
-              <span className="text-xs2 font-normal text-muted">{hi}</span>
+              <span className="flex items-center gap-1.5"><Crosshair size={16} /> {lang === "hi" ? hi : label}</span>
+              <span className="text-xs2 font-normal text-muted">{lang === "hi" ? label : hi}</span>
             </button>
           ))}
         </div>
         <p className="mt-2 text-sm2" role="status">
-          {flash ? <span style={{ color: "var(--jade)" }}>Marked: {flash}</span> : `${duty.marks} marked this shift`}
+          {flash ? <span style={{ color: "var(--jade)" }}>{t("Marked:")} {flash}</span> : t("{n} marked this shift", { n: duty.marks })}
         </p>
         <p className="mt-1 text-xs2 text-muted">
-          Tap when you see one. Do not stop the vehicle. Marks are compared with what the cameras found, to make them better; a mark is never a fine.
+          {t("Tap when you see one. Do not stop the vehicle. Marks are compared with what the cameras found, to make them better; a mark is never a fine.")}
         </p>
       </div>
 
       <div className="card space-y-1 p-4 text-sm2">
         <div className="flex items-center gap-2">
-          <span className={good ? "badge-success" : "badge-warning"}>{!last ? "Waiting for GPS" : good ? "GPS good" : "GPS weak"}</span>
+          <span className={good ? "badge-success" : "badge-warning"}>{t(!last ? "Waiting for GPS" : good ? "GPS good" : "GPS weak")}</span>
           {last && <span className="text-muted">±{Math.round(last.accuracy_m ?? 0)} m{last.speed_kmh != null && ` · ${Math.round(last.speed_kmh)} km/h`}</span>}
         </div>
-        {(duty.vehicle || duty.bodycam_id) && <div className="text-muted">Position sent {sent}{queued > 0 && ` · ${queued} waiting for the network`}</div>}
+        {(duty.vehicle || duty.bodycam_id) && <div className="text-muted">{t("Position sent {n}", { n: sent })}{queued > 0 && ` · ${t("{n} waiting for the network", { n: queued })}`}</div>}
         <div className="text-muted">{clockText}</div>
-        {!good && last && duty.vehicle && <p className="text-xs2 text-muted">The cameras&apos; evidence needs the vehicle within 30 m. Keep the phone on the dashboard where it sees the sky.</p>}
+        {!good && last && duty.vehicle && <p className="text-xs2 text-muted">{t("The cameras' evidence needs the vehicle within 30 m. Keep the phone on the dashboard where it sees the sky.")}</p>}
         {problem && <p className="text-danger" role="alert">{problem}</p>}
       </div>
 
       <ClockCode />
 
-      <button className="btn-secondary w-full" onClick={end} disabled={busy}><Power size={16} /> End shift</button>
+      <button className="btn-secondary w-full" onClick={end} disabled={busy}><Power size={16} /> {t("End shift")}</button>
     </div>
   );
 }
@@ -234,6 +238,7 @@ export default function DutyPage() {
 function ClockCode() {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(0);
+  const tr = useT();
   useEffect(() => {
     if (!open) return;
     const t = setInterval(() => setN((x) => x + 1), 500);
@@ -242,18 +247,18 @@ function ClockCode() {
   if (!open) {
     return (
       <div className="card p-4 text-sm2">
-        <div className="label">Camera clock</div>
-        <p className="text-muted">At the start of the shift, film this code with the body camera or dashcam for 5 seconds. The camera&apos;s clock is then known to within a second.</p>
-        <button className="btn-secondary mt-2 w-full" onClick={() => setOpen(true)}>Show the time code</button>
+        <div className="label">{tr("Camera clock")}</div>
+        <p className="text-muted">{tr("At the start of the shift, film this code with the body camera or dashcam for 5 seconds. The camera's clock is then known to within a second.")}</p>
+        <button className="btn-secondary mt-2 w-full" onClick={() => setOpen(true)}>{tr("Show the time code")}</button>
       </div>
     );
   }
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-white p-6" onClick={() => setOpen(false)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/api/v1/fleet/duty/time-code?n=${n}`} alt="Time code for the camera to film" className="w-full max-w-sm" style={{ imageRendering: "pixelated" }} />
-      <p className="text-center text-sm2">Point the camera at this for 5 seconds, close enough that the code fills a quarter of its picture.</p>
-      <p className="text-xs2 text-muted">Tap anywhere to close.</p>
+      <img src={`/api/v1/fleet/duty/time-code?n=${n}`} alt={tr("Time code for the camera to film")} className="w-full max-w-sm" style={{ imageRendering: "pixelated" }} />
+      <p className="text-center text-sm2">{tr("Point the camera at this for 5 seconds, close enough that the code fills a quarter of its picture.")}</p>
+      <p className="text-xs2 text-muted">{tr("Tap anywhere to close.")}</p>
     </div>
   );
 }

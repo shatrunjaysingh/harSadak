@@ -6,7 +6,8 @@
     "dev": "next dev -p 5174",
     "build": "next build",
     "start": "next start -p 5174",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:hi": "node scripts/check-hi.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
 import { PRODUCT_NAME, ROLE_NAME, adminApi, api, can, type Area, type Officer } from "@/lib/api";
+import { LangSwitch, useT } from "@/lib/i18n";
 
 type Ctx = { officer: Officer; areas: Area[]; area: string; setArea: (a: string) => void };
 const OfficerContext = createContext<Ctx | null>(null);
@@ -38,6 +39,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
   const [officer, setOfficer] = useState<Officer | null>(null);
   const [areas, setAreas] = useState<Area[]>([]);
   const [area, setAreaState] = useState("");
+  const t = useT();
 
   useEffect(() => {
     api
@@ -87,7 +89,8 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
               <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>{PRODUCT_NAME}</span></span>
             <span className="text-right text-xs2 text-muted">
               {officer.full_name} · {officer.badge_no}
-              <button onClick={() => signOut()} className="ml-3 underline">Sign out</button>
+              <button onClick={() => signOut()} className="ml-3 underline">{t("Sign out")}</button>
+              <LangSwitch className="ml-3 align-middle" />
             </span>
           </header>
           <main className="mx-auto max-w-md">{children}</main>
@@ -113,21 +116,21 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
 
           <div className="mx-3 rounded-lg p-3" style={{ background: "var(--sidebar-raised)", border: "1px solid var(--sidebar-border)" }}>
             <div className="flex items-center gap-1.5 text-xs2" style={{ color: "var(--sidebar-muted)" }}>
-              <MapPinned size={12} /> Your area
+              <MapPinned size={12} /> {t("Your area")}
             </div>
             <div className="mt-0.5 text-sm2 font-medium">{own?.name ?? officer.jurisdiction_path}</div>
             {narrower.length > 0 && (
               <select
-                aria-label="Show cases from"
+                aria-label={t("Show cases from")}
                 className="mt-2 w-full rounded-md px-2 py-1.5 text-sm2"
                 style={{ background: "var(--sidebar)", color: "var(--sidebar-fg)", border: "1px solid var(--sidebar-border)" }}
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
               >
-                <option value="">All of {own?.name ?? "my area"}</option>
+                <option value="">{t("All of {area}", { area: own?.name ?? t("my area") })}</option>
                 {narrower.map((a) => (
                   <option key={a.path} value={a.path}>
-                    {LEVEL[a.level]}: {a.name}
+                    {t(LEVEL[a.level] ?? a.level)}: {a.name}
                   </option>
                 ))}
               </select>
@@ -144,7 +147,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
                   className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm2"
                   style={{ background: on ? "var(--sidebar-active)" : undefined, color: on ? "var(--sidebar-accent)" : "var(--sidebar-fg)" }}
                 >
-                  <Icon size={16} /> {label}
+                  <Icon size={16} /> {t(label)}
                 </Link>
               );
             })}
@@ -155,13 +158,14 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             <div style={{ color: "var(--sidebar-muted)" }}>
               {officer.designation} · {officer.badge_no}
             </div>
-            <div style={{ color: "var(--sidebar-muted)" }}>{ROLE_NAME[officer.role] ?? officer.role}</div>
+            <div style={{ color: "var(--sidebar-muted)" }}>{t(ROLE_NAME[officer.role] ?? officer.role)}</div>
             <Link href="/account" className="mt-3 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
-              <KeyRound size={13} /> Password
+              <KeyRound size={13} /> {t("Password")}
             </Link>
             <button onClick={() => signOut()} className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
-              <LogOut size={13} /> Sign out
+              <LogOut size={13} /> {t("Sign out")}
             </button>
+            <LangSwitch className="mt-3" style={{ color: "var(--sidebar-muted)" }} />
           </div>
         </aside>
         <main className="min-w-0 flex-1 px-8 py-7">
@@ -181,6 +185,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
 function IdleWatch({ onSignOut }: { onSignOut: () => void }) {
   const [minutes, setMinutes] = useState(15);
   const [left, setLeft] = useState<number | null>(null);
+  const tr = useT();
   const out = useRef(onSignOut);
   out.current = onSignOut;
   useEffect(() => {
@@ -207,9 +212,9 @@ function IdleWatch({ onSignOut }: { onSignOut: () => void }) {
   if (left == null) return null;
   return (
     <div role="alertdialog" aria-live="assertive" className="card fixed bottom-6 left-1/2 z-50 -translate-x-1/2 p-4 shadow-lg" style={{ borderColor: "var(--warning)" }}>
-      <p className="font-medium">You will be signed out in {left} seconds</p>
-      <p className="text-sm2 text-muted">The screen has not been used for a while. Unsaved work on this page would be lost.</p>
-      <button className="btn-primary mt-2" onClick={() => api.me().catch(() => {})}>Stay signed in</button>
+      <p className="font-medium">{tr("You will be signed out in {n} seconds", { n: left })}</p>
+      <p className="text-sm2 text-muted">{tr("The screen has not been used for a while. Unsaved work on this page would be lost.")}</p>
+      <button className="btn-primary mt-2" onClick={() => api.me().catch(() => {})}>{tr("Stay signed in")}</button>
     </div>
   );
 }
@@ -218,6 +223,7 @@ function IdleWatch({ onSignOut }: { onSignOut: () => void }) {
 /** Supervisors see at once when a camera in their area stops reporting. */
 function SilentAlert() {
   const [silent, setSilent] = useState<string[]>([]);
+  const tr = useT();
   useEffect(() => {
     const load = () => adminApi.cameraHealth().then((r) => setSilent(r.filter((c) => c.state === "silent").map((c) => c.name)), () => {});
     load();
@@ -229,7 +235,7 @@ function SilentAlert() {
     <Link href="/health" className="mb-5 flex items-center gap-2 rounded px-3 py-2 text-sm2"
       style={{ background: "var(--danger-soft)", color: "var(--danger)" }} role="alert">
       <TriangleAlert size={15} />
-      {silent.length === 1 ? `${silent[0]} has stopped reporting.` : `${silent.length} cameras have stopped reporting.`} Open camera health.
+      {silent.length === 1 ? tr("{name} has stopped reporting.", { name: silent[0] }) : tr("{n} cameras have stopped reporting.", { n: silent.length })} {tr("Open camera health.")}
     </Link>
   );
 }
