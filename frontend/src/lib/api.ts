@@ -4,6 +4,8 @@
  * and nothing personal is put in a URL.
  */
 
+import { currentLang } from "@/lib/i18n";
+import { serverText } from "@/lib/server-text";
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -21,7 +23,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     let message = res.statusText;
     try {
       const body = await res.json();
-      message = typeof body.detail === "string" ? body.detail : message;
+      message = typeof body.detail === "string" ? serverText(currentLang(), body.detail) : message;
     } catch {}
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/") && !path.startsWith("/public/")) {
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}${message.includes("without use") ? "&why=idle" : ""}`;
@@ -530,7 +532,7 @@ export const adminApi = {
     const res = await fetch("/api/v1/settings/rewards/batch", { method: "POST", credentials: "same-origin", cache: "no-store" });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
+      throw new ApiError(res.status, typeof body.detail === "string" ? serverText(currentLang(), body.detail) : res.statusText);
     }
     return { batch: res.headers.get("X-Batch") ?? "rewards", file: await res.blob() };
   },

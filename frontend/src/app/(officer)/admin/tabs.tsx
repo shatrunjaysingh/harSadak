@@ -8,6 +8,7 @@ import { LaneEditor } from "@/components/LaneEditor";
 import { useOfficer } from "@/components/OfficerShell";
 import { ROLE_NAME, VIOLATION_LABEL, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type CitizenChallanRules, type IntegrationRow, type OfficerRow, type RewardRules, type RewardSummary, type RoleRow } from "@/lib/api";
 import { when } from "@/lib/format";
+import { serverText } from "@/lib/server-text";
 
 function useLoad<T>(fn: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
@@ -328,6 +329,7 @@ function IradFiles() {
 /** Challans from citizen recordings: off until the state's notification allows them. */
 function ServerHealthCard() {
   const t = useT();
+  const lang = useLang();
   const { officer } = useOfficer();
   const [h, setH] = useState<Awaited<ReturnType<typeof adminApi.serverHealth>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -347,7 +349,7 @@ function ServerHealthCard() {
           {h.checks.map((c) => (
             <li key={c.key} className="flex flex-wrap items-center gap-2">
               <span className={c.ok === false ? "badge-danger" : c.ok ? "badge-success" : "badge"}>{c.ok === false ? t("Problem") : c.ok ? t("OK") : t("Not used")}</span>
-              <span className="font-medium">{t(c.label)}</span><span className="text-muted">{c.detail}</span>
+              <span className="font-medium">{t(c.label)}</span><span className="text-muted">{serverText(lang, c.detail)}</span>
             </li>
           ))}
         </ul>

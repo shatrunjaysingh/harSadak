@@ -1000,4 +1000,7 @@ export const HI: Record<string, string> = {
   "still open": "अभी खुले",
   "acted on": "कार्रवाई हुई",
   "turned down or cleared": "अस्वीकृत या छोड़े गए",
+
+  // ---- User guides
+  "Guide": "मार्गदर्शिका",
 };

@@ -14,6 +14,11 @@ export type Lang = "en" | "hi";
 const KEY = "lang";
 const listeners = new Set<() => void>();
 
+/** The language this browser chose, outside React (for messages made in lib/api.ts). */
+export function currentLang(): Lang {
+  return read();
+}
+
 function read(): Lang {
   if (typeof window === "undefined") return "en";
   return localStorage.getItem(KEY) === "hi" ? "hi" : "en";

@@ -131,7 +131,8 @@ async def checks(db: AsyncSession, now: datetime, state: dict[str, Any]) -> dict
         out["audit"] = (a.get("ok"), a.get("detail", ""))
     else:
         c = await audit.verify_chain(db)
-        out["audit"] = (c.ok, f"{c.entries} entries checked" + ("" if c.ok else f", broken at entry {c.first_bad_seq}"))
+        out["audit"] = (c.ok, f"{c.entries} entries checked" if c.ok
+                        else f"{c.entries} entries checked, broken at entry {c.first_bad_seq}")
         state["audit_checked_at"] = now.isoformat()
     return out
 

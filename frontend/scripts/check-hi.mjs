@@ -120,3 +120,27 @@ if (missing.length) {
   process.exit(1);
 }
 console.log(`Hindi: all ${keys.size} officer-screen strings translated.`);
+
+// Messages from the server (made by backend `python -m scripts.export_messages`), whose
+// Hindi is in src/lib/hi-server.ts. Each English {} needs one Hindi {n}: 1..k, each used.
+const serverMsgs = JSON.parse(readFileSync(join(root, "src/lib/server-messages.json"), "utf8"));
+const hs = readFileSync(join(root, "src/lib/hi-server.ts"), "utf8");
+const hiServer = new Map(
+  [...hs.matchAll(/^\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*"),?\s*$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]),
+);
+const bad = [];
+for (const en of serverMsgs) {
+  const hi = hiServer.get(en);
+  if (!hi) { bad.push(`no Hindi: ${JSON.stringify(en)}`); continue; }
+  const k = en.split("{}").length - 1;
+  const used = [...hi.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]));
+  const ok = new Set(used).size === k && used.length === k && used.every((n) => n >= 1 && n <= k);
+  if (!ok) bad.push(`values differ (${k} in English, {${used.join("},{")}} in Hindi): ${JSON.stringify(en)}`);
+}
+if (bad.length) {
+  console.log(`${bad.length} server message(s) not right in src/lib/hi-server.ts:`);
+  for (const b of bad) console.log("  " + b);
+  process.exit(1);
+}
+const withValues = serverMsgs.filter((m) => m.includes("{}")).length;
+console.log(`Hindi: all ${serverMsgs.length} server messages translated (${withValues} with values).`);
