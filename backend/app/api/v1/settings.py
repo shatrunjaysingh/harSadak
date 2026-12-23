@@ -172,7 +172,32 @@ async def outbox(db: DbSession) -> dict[str, Any]:
                              .group_by(OutboxMessage.kind, OutboxMessage.status))).all()
     notes = dict((await db.execute(select(OutboxMessage.kind, func.max(OutboxMessage.status_note))
                                    .group_by(OutboxMessage.kind))).all())
-    return {"counts": [{"kind": k, "status": s, "count": n} for k, s, n in rows], "notes": notes}
+    # The latest messages, without who they went to or what they said.
+    recent = (await db.execute(select(OutboxMessage).order_by(OutboxMessage.created_at.desc()).limit(25))).scalars()
+    return {"counts": [{"kind": k, "status": s, "count": n} for k, s, n in rows], "notes": notes,
+            "recent": [{"id": str(m.id), "kind": m.kind, "about": m.target_type, "number": (m.facts or {}).get("number")
+                        or (m.facts or {}).get("reference") or (m.facts or {}).get("camera"),
+                        "status": m.status, "channel": m.channel, "delivery": m.delivery, "note": m.status_note,
+                        "attempts": m.attempts, "created_at": m.created_at.isoformat(),
+                        "sent_at": m.sent_at.isoformat() if m.sent_at else None} for m in recent]}
+
+
+@router.post("/integrations/helpline/key", dependencies=integration_admin)
+async def helpline_key(db: DbSession, officer: CurrentOfficer) -> dict[str, str]:
+    """A new key for the Indicus helpline bot, shown once. The old one stops working."""
+    from app.api.v1 import helpline
+    from app.config import settings as cfg
+    from app.core import audit, crypto
+
+    key = helpline.new_key()
+    row = await integrations.get(db, "helpline")
+    row.mode, row.secret_encrypted, row.updated_by_id = "live", crypto.encrypt_json({"secret": key}), officer.id
+    db.add(row)
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="integration.updated",
+                       record_type="integration", record_id="helpline",
+                       detail={"mode": "live", "secret_changed": True, "officer": officer.full_name})
+    await db.commit()
+    return {"key": key, "address": f"{cfg.public_api_url.rstrip('/')}{cfg.api_v1_prefix}/helpline"}
 
 
 @router.post("/outbox/dispatch", dependencies=integration_admin)

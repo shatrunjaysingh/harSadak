@@ -77,6 +77,10 @@ async def heartbeat(db: AsyncSession, camera: Camera, beat: dict[str, Any]) -> N
     if was.get("silent_since"):
         await audit.record(db, actor_type="service", actor_id="camera-health", action="camera.back",
                            record_type="camera", record_id=camera.id, detail={"silent_since": was["silent_since"]})
+        if was.get("alerted"):
+            from app.services import messages
+
+            await messages.camera_alert(db, camera, back=True, since=datetime.fromisoformat(was["silent_since"]))
     await db.commit()
 
 
@@ -108,26 +112,43 @@ def state(camera: Camera, now: datetime | None = None) -> dict[str, Any]:
     return {"state": "ok", "reason": "Working."}
 
 
+async def check_silence(db: AsyncSession, now: datetime | None = None) -> int:
+    """Marks cameras that went silent (once per silence), with an audit entry and an
+    alert to the officers who asked for one. Returns how many went silent now."""
+    now = now or datetime.now(UTC)
+    gone = 0
+    for cam in (await db.execute(select(Camera).where(Camera.last_seen_at.is_not(None)))).scalars():
+        h = dict(cam.health or {})
+        if now - cam.last_seen_at > SILENT_AFTER and not h.get("silent_since"):
+            gone += 1
+            h["silent_since"] = cam.last_seen_at.isoformat()
+            n = 0
+            # Fixed cameras always; a vehicle's or body camera only while it is streamed
+            # (one copied at the depot is silent between visits by design).
+            if cam.enabled or cam.kind not in location.MOBILE:
+                from app.services import messages
+
+                n = await messages.camera_alert(db, cam, back=False, since=cam.last_seen_at)
+            h["alerted"] = n > 0
+            cam.health = h
+            await audit.record(db, actor_type="service", actor_id="camera-health", action="camera.silent",
+                               record_type="camera", record_id=cam.id,
+                               detail={"last_seen_at": cam.last_seen_at.isoformat(), "alerts": n})
+    await db.commit()
+    return gone
+
+
 async def watch_silence(session_factory, every_s: int = 60) -> None:
-    """Records when a camera goes silent (once per silence), for the audit log and the alert."""
     last_purge = datetime.min.replace(tzinfo=UTC)
     while True:
         try:
             async with session_factory() as db:
                 now = datetime.now(UTC)
-                for cam in (await db.execute(select(Camera).where(Camera.last_seen_at.is_not(None)))).scalars():
-                    h = dict(cam.health or {})
-                    silent = now - cam.last_seen_at > SILENT_AFTER
-                    if silent and not h.get("silent_since"):
-                        h["silent_since"] = cam.last_seen_at.isoformat()
-                        cam.health = h
-                        await audit.record(db, actor_type="service", actor_id="camera-health", action="camera.silent",
-                                           record_type="camera", record_id=cam.id,
-                                           detail={"last_seen_at": cam.last_seen_at.isoformat()})
+                await check_silence(db, now)
                 if now - last_purge > timedelta(hours=1):
                     last_purge = now
                     await db.execute(delete(GpsFix).where(GpsFix.at < now - timedelta(days=settings.gps_keep_days)))
-                await db.commit()
+                    await db.commit()
         except Exception as e:  # noqa: BLE001 - the watch must not die
             log.warning("camera silence check failed: %s", type(e).__name__)
         await asyncio.sleep(every_s)

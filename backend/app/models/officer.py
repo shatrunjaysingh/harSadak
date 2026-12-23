@@ -38,6 +38,11 @@ class Officer(Base):
     #: The last code's time step: a code is accepted once only.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     recovery_codes: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    #: Mobile for camera alerts, encrypted; only the last 4 digits are ever shown.
+    phone_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone_hint: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: Gets a WhatsApp/SMS when a camera in their area stops sending video.
+    camera_alerts: Mapped[bool] = mapped_column(Boolean, default=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("officers.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

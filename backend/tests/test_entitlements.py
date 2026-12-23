@@ -65,12 +65,12 @@ async def test_permissions_are_listed_and_enforced(client, world):
 
 async def test_integration_secrets_never_come_back(client, world):
     await login(client, world["users"]["admin"])
-    r = await client.put("/api/v1/settings/integrations/sms", json={
-        "mode": "live", "config": {"sender_id": "HRSDAK", "nonsense": "dropped"}, "secret": "super-secret-key-123"})
+    r = await client.put("/api/v1/settings/integrations/echallan", json={
+        "mode": "live", "config": {"state_code": "JH", "nonsense": "dropped"}, "secret": "super-secret-key-123"})
     assert r.status_code == 200
     body = r.text + (await client.get("/api/v1/settings/integrations")).text
     assert "super-secret-key-123" not in body and "nonsense" not in body
     assert r.json()["secret_set"] is True
     t = (await client.post("/api/v1/settings/integrations/vahan/test")).json()
     assert t["last_test_ok"] is True and "sample" in t["last_test_message"].lower()
-    await client.put("/api/v1/settings/integrations/sms", json={"mode": "off", "config": {}})
+    await client.put("/api/v1/settings/integrations/echallan", json={"mode": "off", "config": {}})

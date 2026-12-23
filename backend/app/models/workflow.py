@@ -21,12 +21,19 @@ class OutboxMessage(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     kind: Mapped[str] = mapped_column(String(16))  # echallan · sms · whatsapp
-    target_type: Mapped[str] = mapped_column(String(16))  # challan · warning
+    target_type: Mapped[str] = mapped_column(String(16))  # challan · warning · report · alert
     target_id: Mapped[str] = mapped_column(String(64), index=True)
     language: Mapped[str] = mapped_column(String(8), default="hi+en")
     #: With {owner} / {plate} placeholders. Filled only at the moment of sending.
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The facts a WhatsApp template is filled with (number, offence, place, when, fine).
+    #: Nothing personal: the owner and the plate are added only when it is sent.
+    facts: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(12), default="queued", index=True)  # queued · held · sent · failed
+    #: Which channel took it (whatsapp · sms), and what the delivery receipts say since.
+    channel: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    delivery: Mapped[str | None] = mapped_column(String(12), nullable=True)  # sent · delivered · read · failed
+    next_try_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

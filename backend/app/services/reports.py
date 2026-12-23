@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES
 from app.models import CitizenReport, Jurisdiction, Officer, ReportFrame, Warning
@@ -100,6 +101,7 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
         original_sha256=[hashlib.sha256(d).hexdigest() for d, _ in files],
         plate=vehicle_registry.normalise(r.plate) if r.plate and vehicle_registry.looks_valid(r.plate) else None,
         reporter_contact_encrypted=crypto.encrypt_json({"contact": r.contact.strip()}) if r.contact else None,
+        reporter_phone_hash=crypto.phone_hash(r.contact),
         capture=checked["summary"] if checked else None,
     )
     db.add(rep)
@@ -141,6 +143,7 @@ async def set_plate(db: AsyncSession, rep: CitizenReport, plate: str, officer: O
     rep.plate = vehicle_registry.normalise(plate)
     rep.vehicle = reg.vehicle
     rep.owner_encrypted = crypto.encrypt_json(reg.owner) if reg.owner else None
+    rep.owner_phone_hash = crypto.phone_hash((reg.owner or {}).get("mobile"))
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="report.plate_checked",
                        record_type="report", record_id=str(rep.id),
                        detail={"report": rep.reference, "plate": rep.plate, "found": reg.found,
@@ -171,7 +174,9 @@ async def decide(db: AsyncSession, rep: CitizenReport, officer: Officer, *, deci
         db.add(w)
         rep.status = "warning_prepared"
         await db.flush()
-        workflow.queue(db, "sms", "warning", str(w.id), w.text)
+        workflow.queue(db, "sms", "warning", str(w.id), w.text,
+                       facts={"number": number, "offence": o.label, "place": rep.place,
+                              "when": rep.observed_at.astimezone(IST).strftime("%d %b %Y %H:%M")})
         detail = {"warning": w.number, "wording": source}
     elif decision == "not_actionable":
         if reason_code not in NOT_ACTIONABLE:
@@ -181,6 +186,17 @@ async def decide(db: AsyncSession, rep: CitizenReport, officer: Officer, *, deci
     else:
         raise ReportError("Unknown decision.")
     rep.decided_by_id, rep.decided_at = officer.id, now
+    if rep.reporter_contact_encrypted:
+        # The person who reported asked for updates: tell them what happened, never who the owner is.
+        from app.services import workflow as wf
+
+        outcome = ("a warning is being sent to the vehicle owner" if decision == "warn"
+                   else "it could not be acted on")
+        outcome_hi = "vahan malik ko chetavani bheji ja rahi hai" if decision == "warn" else "is par karyavahi nahi ho saki"
+        wf.queue(db, "sms", "report", str(rep.id),
+                 f"Aapki report {rep.reference} dekhi gayi: {outcome_hi}. / Your report {rep.reference} was checked: "
+                 f"{outcome}. Thank you. - {settings.product_name}",
+                 facts={"reference": rep.reference, "outcome": outcome})
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action=f"report.{decision}",
                        record_type="report", record_id=str(rep.id),
                        detail={"report": rep.reference, "officer": officer.full_name, "badge": officer.badge_no,

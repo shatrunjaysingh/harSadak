@@ -153,7 +153,8 @@ async def _check_plate(db: AsyncSession, case: Case, plate: str, *, source: str,
     reg = await vehicle_registry.lookup(plate, (await integrations.get(db, "vahan")).mode)
     found, src = reg.found, reg.source
     lk = VehicleLookup(case_id=case.id, plate=plate, found=found, vehicle=reg.vehicle, source=src,
-                       owner_encrypted=crypto.encrypt_json(reg.owner) if reg.owner else None)
+                       owner_encrypted=crypto.encrypt_json(reg.owner) if reg.owner else None,
+                       owner_phone_hash=crypto.phone_hash((reg.owner or {}).get("mobile")))
     db.add(lk)
     case.plate, case.plate_source = plate, source
     case.status = "ready_for_review" if found else "needs_plate"

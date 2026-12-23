@@ -57,3 +57,30 @@ def encrypt_json(value: dict[str, Any]) -> str:
 
 def decrypt_json(token: str) -> dict[str, Any]:
     return json.loads(_cipher().decrypt(token.encode()))
+
+
+def phone_digits(value: str | None) -> str:
+    """A mobile number as +91XXXXXXXXXX (10 digits are taken as India); '' if it is not one."""
+    d = "".join(c for c in str(value or "") if c.isdigit())
+    if len(d) == 10 and d[0] in "6789":
+        d = "91" + d
+    elif len(d) == 11 and d.startswith("0"):
+        d = "91" + d[1:]
+    return "+" + d if 11 <= len(d) <= 15 else ""
+
+
+def phone_hash(value: str | None) -> str | None:
+    """A keyed fingerprint of a mobile number, to find rows by it without decrypting
+    them. Keyed with the same secret as the encryption, so the table alone cannot be
+    turned back into numbers by trying every mobile in India."""
+    p = phone_digits(value)
+    if not p:
+        return None
+    import hmac
+
+    return hmac.new(_key(), f"phone:{p}".encode(), hashlib.sha256).hexdigest()
+
+
+def phone_hint(value: str | None) -> str | None:
+    p = phone_digits(value)
+    return f"••••••{p[-4:]}" if p else None

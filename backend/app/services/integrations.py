@@ -68,13 +68,36 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
               (Field("base_url", "API address"),), "API key",
               "IRAD API access through the state Police. Until then, load an IRAD export as a CSV file.",
               accepts_file=True),
-    Connector("sms", "SMS gateway (DLT registered)", "Telecom operator / NIC SMS",
-              "Sends warnings and challan notices to vehicle owners.",
+    Connector("messages", "Messages: WhatsApp and SMS (Indicus Chat & Messaging)", "IndicusAI",
+              "Sends warnings and challan notices to vehicle owners, updates to people who reported, and camera "
+              "alerts to supervisors, through the WhatsApp and SMS numbers set up in Indicus Chat & Messaging. "
+              "Opt-outs, delivery receipts and the message log are kept there.",
               ("off", "live"), "off",
-              (Field("provider_url", "Gateway address"), Field("sender_id", "Sender ID", "6 letters, DLT approved"),
-               Field("dlt_entity_id", "DLT entity ID"), Field("warning_template_id", "DLT template ID: warning"),
-               Field("challan_template_id", "DLT template ID: challan")),
-              "API key", "A DLT-registered sender ID and templates in the department's name."),
+              (Field("order", "Channels, in order", "whatsapp,sms: WhatsApp first, SMS if WhatsApp cannot take it"),
+               Field("language", "WhatsApp template language", "e.g. hi"),
+               Field("wa_warning", "WhatsApp template: warning",
+                     "Values in order: owner, vehicle, number, offence, place, when"),
+               Field("wa_challan", "WhatsApp template: challan",
+                     "Values in order: owner, vehicle, number, offence, place, when, fine"),
+               Field("wa_cancelled", "WhatsApp template: challan cancelled", "Values in order: owner, vehicle, number"),
+               Field("wa_report", "WhatsApp template: report update", "Values in order: reference, what happened"),
+               Field("wa_alert", "WhatsApp template: camera alert", "Values in order: camera, place, since"),
+               Field("dlt_warning", "DLT template ID: warning"),
+               Field("dlt_challan", "DLT template ID: challan"),
+               Field("dlt_cancelled", "DLT template ID: challan cancelled"),
+               Field("dlt_report", "DLT template ID: report update"),
+               Field("dlt_alert", "DLT template ID: camera alert")),
+              "Indicus API key that may send messages",
+              "In Indicus: WhatsApp and SMS connected under Chat & Messaging (Connect → Channels), the WhatsApp "
+              "templates approved by Meta, the SMS sender ID and templates registered on DLT in the department's "
+              "name, and an API key with the Campaign operator role (it holds message:send). The Indicus address "
+              "and workspace are taken from the Indicus connection above."),
+    Connector("helpline", "Helpline bot (Indicus Chat & Messaging)", "IndicusAI",
+              "Lets the Indicus Chat & Messaging bot answer owners and citizens on WhatsApp and chat: their "
+              "warnings and challans, and what happened to a report. It sees no owner names, addresses or numbers.",
+              ("off", "live"), "off", (), None,
+              "In Indicus: Chat & Messaging → Connect a system → Traffic department, with this application's "
+              "helpline address and the key made here."),
     Connector("maps", "Map server (state's own)", "State IT department / NIC",
               "Draws the small map of the place on each challan and case. Only the state's own server is used, "
               "so case locations never go to Google or another outside map service.",
@@ -163,13 +186,17 @@ async def save(db: AsyncSession, actor: Officer, key: str, *, mode: str, config:
         from app.services import challan_map
 
         challan_map.check_source(row.config.get("tile_url", ""))  # MapSourceError is a ValueError
-    if secret_value and key == "indicus":
+    if secret_value and key in ("indicus", "messages"):
         import re
 
         secret_value = secret_value.strip()
         if not re.fullmatch(r"[a-z]+_[0-9a-f]{8}\.[A-Za-z0-9_-]{20,}", secret_value):
             raise ValueError("That is not an Indicus API key (they look like agp_1a2b3c4d.xxxx). "
                              "If the browser filled this box in by itself, clear it and paste the key.")
+    if key == "helpline":
+        secret_value = None  # made by "Make a key", never typed
+        if mode == "live" and not row.secret_encrypted:
+            raise ValueError("Make a key first.")
     if secret_value:
         row.secret_encrypted = crypto.encrypt_json({"secret": secret_value})
     row.updated_by_id = actor.id
@@ -244,6 +271,34 @@ async def test(db: AsyncSession, actor: Officer, key: str) -> Integration:
                         ok, msg = False, f"Indicus answered, but the image check type could not be set up ({type(e).__name__})."
             except httpx.HTTPError as e:
                 ok, msg = False, f"Could not reach Indicus ({type(e).__name__})."
+    elif key == "messages":
+        base = await get(db, "indicus")
+        url = (base.config.get("base_url") or "").rstrip("/")
+        if not url or not row.secret_encrypted:
+            ok, msg = False, "Set up the Indicus connection above, and enter an Indicus key that may send messages."
+        else:
+            try:
+                async with httpx.AsyncClient(timeout=8, headers={
+                        "Authorization": f"Bearer {secret(row)}",
+                        "X-Workspace-Id": base.config.get("workspace_id", "")}) as http:
+                    # Reads the message log under a reference nobody uses: sends nothing.
+                    r = await http.get(f"{url}{settings.indicus_api_prefix}/channels/sent",
+                                       params={"ref": "harsadak:connection-test"})
+                if r.status_code == 200:
+                    ok, msg = True, ("Indicus accepts this key for messages. Nothing was sent. Check that WhatsApp "
+                                     "and SMS are connected in Indicus (Connect → Channels).")
+                elif r.status_code == 403:
+                    ok, msg = False, "Indicus answered, but this key may not send messages: give it the Campaign operator role."
+                elif r.status_code == 404:
+                    ok, msg = False, "This Indicus does not have the messages API yet (POST /channels/send). Update Indicus."
+                else:
+                    ok, msg = False, f"Indicus answered {r.status_code}."
+            except httpx.HTTPError as e:
+                ok, msg = False, f"Could not reach Indicus ({type(e).__name__})."
+    elif key == "helpline":
+        ok = bool(row.secret_encrypted)
+        msg = ("A key is set. Give Indicus this application's helpline address and the key (Chat & Messaging → "
+               "Connect a system → Traffic department)." if ok else "Make a key first.")
     else:
         # No government API is called until the state has the agreement and the
         # client for it has been built and tested against NIC's sandbox.

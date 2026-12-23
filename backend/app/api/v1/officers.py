@@ -20,6 +20,7 @@ def out(o: Officer) -> dict[str, Any]:
     return {"id": str(o.id), "username": o.username, "full_name": o.full_name, "designation": o.designation,
             "badge_no": o.badge_no, "role": o.role, "jurisdiction_path": o.jurisdiction_path, "active": o.active,
             "must_change_password": o.must_change_password, "two_step": o.totp_enabled,
+            "phone_hint": o.phone_hint, "camera_alerts": o.camera_alerts,
             "last_login_at": o.last_login_at.isoformat() if o.last_login_at else None,
             "created_at": o.created_at.isoformat()}
 
@@ -75,6 +76,9 @@ class OfficerPatch(BaseModel):
     full_name: str | None = Field(None, max_length=128)
     designation: str | None = Field(None, max_length=128)
     badge_no: str | None = Field(None, max_length=32)
+    #: Mobile for camera alerts. "" removes it. Stored encrypted; only the last 4 digits come back.
+    phone: str | None = Field(None, max_length=20)
+    camera_alerts: bool | None = None
 
 
 @router.patch("/{officer_id}", dependencies=[write])

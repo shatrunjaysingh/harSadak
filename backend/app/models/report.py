@@ -39,6 +39,9 @@ class CitizenReport(Base):
     owner_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Optional, for status messages only. Encrypted; never shown to officers.
     reporter_contact_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: crypto.phone_hash of the reporter's and the owner's mobiles, for the helpline.
+    reporter_phone_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    owner_phone_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     #: Forensic AI's verdict on the original photos (services/photo_forensics.py).
     forensics: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     #: Recorded inside the app (services/capture.py): fingerprint, clock check, GPS at the

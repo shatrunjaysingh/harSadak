@@ -88,6 +88,8 @@ class VehicleLookup(Base):
     #: The owner part (name, address, phone), encrypted (core/crypto.py). Decrypted only
     #: to print a challan; never returned by the API, logged or sent to Indicus.
     owner_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: crypto.phone_hash of the owner's mobile: the helpline finds notices by it.
+    owner_phone_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     source: Mapped[str] = mapped_column(String(16))  # sample · vahan
     looked_up_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

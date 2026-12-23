@@ -61,7 +61,7 @@ export function OfficersTab() {
       <div className="card mt-4 overflow-hidden p-0">
         <table className="w-full text-sm2">
           <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
-            {["Officer", "Username", "Role", "Area", "Last sign-in", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+            {["Officer", "Username", "Role", "Area", "Last sign-in", "Camera alerts", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
           </tr></thead>
           <tbody>
             {list.data?.map((o) => (
@@ -109,6 +109,7 @@ function OfficerLine({ o, me, writer, roles, areas, onChange, onReset, onResetTw
         ) : <span className="mono">{o.jurisdiction_path}</span>}
       </td>
       <td className="px-4 py-2.5 text-muted">{o.last_login_at ? when(o.last_login_at) : "Never"}</td>
+      <td className="px-4 py-2.5"><AlertPhone o={o} editable={writer} onChange={onChange} /></td>
       <td className="px-4 py-2.5">
         {!o.active ? <span className="badge">Deactivated</span> : o.must_change_password ? <span className="badge-warning">Password not set</span> : <span className="badge-success">Active</span>}
         {o.active && <span className={o.two_step ? "badge ml-1" : "badge-warning ml-1"} title="Two-step sign-in">{o.two_step ? "2-step on" : "No 2-step"}</span>}
@@ -123,6 +124,35 @@ function OfficerLine({ o, me, writer, roles, areas, onChange, onReset, onResetTw
         )}
       </td>
     </tr>
+  );
+}
+
+/** The mobile a camera alert goes to. Typed once; only its last 4 digits are shown after. */
+function AlertPhone({ o, editable, onChange }: { o: OfficerRow; editable: boolean; onChange: (b: Record<string, unknown>) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [phone, setPhone] = useState("");
+  if (!editable) return <span className="text-muted">{o.camera_alerts ? `On · ${o.phone_hint}` : "Off"}</span>;
+  if (editing) {
+    return (
+      <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); onChange({ phone, camera_alerts: !!phone.trim() }); setEditing(false); setPhone(""); }}>
+        <input className="input w-32 py-1" inputMode="tel" autoComplete="off" data-1p-ignore data-lpignore="true" aria-label="Mobile for alerts"
+          placeholder="10-digit mobile" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <button className="btn-ghost" type="submit">Save</button>
+        <button className="btn-ghost" type="button" onClick={() => setEditing(false)}>Cancel</button>
+      </form>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1">
+      {o.phone_hint ? (
+        <label className="flex items-center gap-1.5 text-sm2" title="WhatsApp or SMS when a camera in their area stops sending video">
+          <input type="checkbox" checked={o.camera_alerts} onChange={(e) => onChange({ camera_alerts: e.target.checked })} />
+          <span className="mono">{o.phone_hint}</span>
+        </label>
+      ) : <span className="text-muted">No mobile</span>}
+      <button className="btn-ghost" onClick={() => setEditing(true)}>{o.phone_hint ? "Change" : "Add"}</button>
+      {o.phone_hint && <button className="btn-ghost" onClick={() => onChange({ phone: "" })}>Remove</button>}
+    </div>
   );
 }
 
@@ -208,6 +238,7 @@ function Connection({ c, onSaved }: { c: IntegrationRow; onSaved: () => void }) 
         </div>
       )}
       {c.accepts_file && mode === "file" && <IradFiles />}
+      {c.key === "helpline" && <HelplineKey hasKey={c.secret_set} onMade={onSaved} />}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button className="btn-primary" disabled={busy} onClick={() => run(() => adminApi.saveIntegration(c.key, { mode, config, secret: secret || undefined }), "Saved.")}>Save</button>
         <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await adminApi.saveIntegration(c.key, { mode, config, secret: secret || undefined }); await adminApi.testIntegration(c.key); }, "Saved and tested.")}>Test</button>
@@ -218,6 +249,39 @@ function Connection({ c, onSaved }: { c: IntegrationRow; onSaved: () => void }) 
         )}
         {msg && <span className="text-sm2 text-muted">{msg}</span>}
       </div>
+    </div>
+  );
+}
+
+/** The key Indicus's helpline bot uses to look things up here: made here, shown once. */
+function HelplineKey({ hasKey, onMade }: { hasKey: boolean; onMade: () => void }) {
+  const [made, setMade] = useState<{ key: string; address: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="mt-3">
+      {!made ? (
+        <button className="btn-secondary" onClick={async () => {
+          if (hasKey && !window.confirm("Make a new key? The old one stops working straight away, so the bot stops answering until Indicus has the new one.")) return;
+          setErr(null);
+          try { setMade(await adminApi.helplineKey()); onMade(); } catch (e) { setErr(e instanceof Error ? e.message : "Failed."); }
+        }}><KeyRound size={14} /> {hasKey ? "Make a new key" : "Make a key"}</button>
+      ) : (
+        <div className="card p-4" style={{ borderColor: "var(--warning)" }}>
+          <div className="label">Helpline address</div>
+          <div className="mono text-sm2">{made.address}</div>
+          <div className="label mt-2">Key: shown once</div>
+          <div className="flex items-center gap-2">
+            <span className="mono break-all text-sm2">{made.key}</span>
+            <button className="btn-ghost" onClick={() => navigator.clipboard.writeText(made.key)} aria-label="Copy"><Copy size={14} /></button>
+          </div>
+          <p className="mt-1 text-xs2 text-muted">
+            In Indicus: Chat &amp; Messaging → Connect a system → Traffic department. Paste the address, header X-Api-Key, and this key.
+            The bot then answers owners about their warnings and challans, and citizens about their reports.
+          </p>
+          <button className="btn-secondary mt-2" onClick={() => setMade(null)}>Done</button>
+        </div>
+      )}
+      {err && <p className="mt-2 text-danger">{err}</p>}
     </div>
   );
 }
@@ -367,11 +431,12 @@ export function OutboxTab() {
   const fn = useCallback(() => adminApi.outbox(), []);
   const { data, load } = useLoad(fn);
   const [msg, setMsg] = useState<string | null>(null);
-  const NAMES: Record<string, string> = { echallan: "Challans to NIC e-Challan", sms: "SMS to owners", whatsapp: "WhatsApp to owners" };
+  const NAMES: Record<string, string> = { echallan: "Challans to NIC e-Challan", sms: "Messages (WhatsApp or SMS)" };
+  const ABOUT: Record<string, string> = { warning: "Warning", challan: "Challan", report: "Report update", alert: "Camera alert" };
   return (
     <div>
       <p className="subtle">Everything that leaves the system waits here until its connection is live. Nothing is dropped.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {Object.keys(NAMES).map((k) => {
           const rows = data?.counts.filter((c) => c.kind === k) ?? [];
           return (
@@ -383,8 +448,30 @@ export function OutboxTab() {
           );
         })}
       </div>
-      <button className="btn-secondary mt-4" onClick={async () => { const r = await adminApi.dispatch(); setMsg(`${r.sent} sent, ${r.held} still waiting.`); load(); }}>Try sending now</button>
+      <button className="btn-secondary mt-4" onClick={async () => { const r = await adminApi.dispatch(); setMsg(`${r.sent} sent, ${r.held} still waiting${r.failed ? `, ${r.failed} cannot be sent` : ""}.`); load(); }}>Try sending now</button>
       {msg && <span className="ml-3 text-sm2 text-muted">{msg}</span>}
+      <p className="mt-4 text-xs2 text-muted">Messages go through Indicus Chat &amp; Messaging every minute. Who they went to and what they said is not shown here; it is in Indicus&apos;s message log.</p>
+      {data && data.recent.length > 0 && (
+        <div className="card mt-2 overflow-hidden p-0">
+          <table className="w-full text-sm2">
+            <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
+              {["Queued", "What", "Number", "State", "Delivery", "Note"].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {data.recent.map((m) => (
+                <tr key={m.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                  <td className="whitespace-nowrap px-4 py-2 text-muted">{when(m.created_at)}</td>
+                  <td className="px-4 py-2">{m.kind === "echallan" ? "To NIC e-Challan" : ABOUT[m.about] ?? m.about}</td>
+                  <td className="mono px-4 py-2">{m.number ?? ""}</td>
+                  <td className="px-4 py-2"><span className={m.status === "sent" ? "badge-success" : m.status === "failed" ? "badge-danger" : "badge-warning"}>{m.status}</span></td>
+                  <td className="px-4 py-2">{m.delivery ? `${m.delivery}${m.channel ? ` (${m.channel === "whatsapp" ? "WhatsApp" : "SMS"})` : ""}` : ""}</td>
+                  <td className="px-4 py-2 text-xs2 text-muted">{m.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -404,6 +491,7 @@ const ACTION: Record<string, string> = {
   "camera.created": "Camera added", "camera.updated": "Camera changed", "camera.surveyed": "Camera position surveyed",
   "case.ai_checked": "AI second look", "case.reopened": "Reopened after AI clearing",
   "report.forensics_checked": "Photo forensic check",
+  "camera.silent": "Camera went silent", "camera.back": "Camera back", "helpline.lookup": "Helpline bot looked something up",
 };
 
 export function AuditTab() {

@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     product_name: str = "HarSadak"
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
+    #: Where the public pages are (owner portal, citizen reports): put in messages.
+    public_web_url: str = "http://localhost:5174"
+    #: This API's own address as Indicus reaches it (for the helpline bot). https outside development.
+    public_api_url: str = "http://localhost:8010"
 
     # --- Datastores ---
     database_url: str = "postgresql+asyncpg://localhost:5432/traffic"

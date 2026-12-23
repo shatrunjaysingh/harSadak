@@ -355,8 +355,14 @@ export type OfficerRow = {
   active: boolean;
   must_change_password: boolean;
   two_step: boolean;
+  phone_hint: string | null;
+  camera_alerts: boolean;
   last_login_at: string | null;
   created_at: string;
+};
+export type OutboxRow = {
+  id: string; kind: string; about: string; number: string | null; status: string; channel: string | null;
+  delivery: string | null; note: string | null; attempts: number; created_at: string; sent_at: string | null;
 };
 export type RoleRow = { role: string; label: string; permissions: string[]; grantable: boolean; state_only: boolean };
 export type IntegrationRow = {
@@ -436,8 +442,10 @@ export const adminApi = {
   importBoundaries: (f: File) => upload<{ added: number; updated: number; skipped: number }>("/settings/areas/boundaries", f),
   setArea: (path: string, programme: string, programme_start: string | null) =>
     call<AreaRow>(`/settings/areas/${path}`, { method: "PUT", body: JSON.stringify({ programme, programme_start }) }),
-  outbox: () => call<{ counts: { kind: string; status: string; count: number }[]; notes: Record<string, string> }>("/settings/outbox"),
-  dispatch: () => call<{ held: number; sent: number }>("/settings/outbox/dispatch", { method: "POST" }),
+  outbox: () =>
+    call<{ counts: { kind: string; status: string; count: number }[]; notes: Record<string, string>; recent: OutboxRow[] }>("/settings/outbox"),
+  dispatch: () => call<{ held: number; sent: number; failed?: number }>("/settings/outbox/dispatch", { method: "POST" }),
+  helplineKey: () => call<{ key: string; address: string }>("/settings/integrations/helpline/key", { method: "POST" }),
   audit: (before?: number) => call<{ entries: AuditRow[]; next_before: number | null }>(`/audit/log${before ? `?before=${before}` : ""}`),
   verify: () => call<{ ok: boolean; entries: number; first_bad_seq: number | null }>("/audit/verify"),
   appeals: () => call<AppealRow[]>("/appeals"),

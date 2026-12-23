@@ -72,27 +72,34 @@ def _when(dt: datetime) -> str:
 # --- outbox --------------------------------------------------------------------------
 
 def queue(db: AsyncSession, kind: str, target_type: str, target_id: str, body: str | None = None,
-          language: str = "hi+en") -> OutboxMessage:
-    m = OutboxMessage(kind=kind, target_type=target_type, target_id=target_id, body=body, language=language)
+          language: str = "hi+en", facts: dict | None = None) -> OutboxMessage:
+    m = OutboxMessage(kind=kind, target_type=target_type, target_id=target_id, body=body, language=language,
+                      facts=facts)
     db.add(m)
     return m
 
 
 async def dispatch(db: AsyncSession) -> dict[str, int]:
     """Try to deliver everything waiting. A connection that is not live holds the
-    message with the reason; nothing is dropped."""
-    rows = list((await db.execute(select(OutboxMessage).where(OutboxMessage.status.in_(("queued", "held")))
+    message with the reason; nothing is dropped. Messages to people go through
+    Indicus (services/messages.py); challans to NIC e-Challan wait for its client."""
+    from app.services import messages
+
+    counts = await messages.deliver(db)
+    rows = list((await db.execute(select(OutboxMessage).where(OutboxMessage.status.in_(("queued", "held")),
+                                                              OutboxMessage.kind == "echallan")
                                   .order_by(OutboxMessage.created_at).limit(500))).scalars())
-    needs = {"echallan": "echallan", "sms": "sms", "whatsapp": "indicus"}
-    counts = {"held": 0, "sent": 0}
+    needs = {"echallan": "echallan"}
+    counts = {"held": counts.get("held", 0) + counts.get("waiting", 0), "sent": counts.get("sent", 0),
+              "failed": counts.get("failed", 0)}
     for m in rows:
         conn = await integrations.get(db, needs[m.kind])
         m.attempts += 1
         if conn.mode != "live":
             m.status, m.status_note = "held", f"Waiting for the {integrations.CONNECTORS[conn.key].name} connection."
         else:
-            # The clients for NIC e-Challan and the SMS gateway are written against their
-            # specifications once the state has access; until then nothing is sent.
+            # The NIC e-Challan client is written against NIC's specification once the
+            # state has access; until then nothing is sent.
             m.status, m.status_note = "held", "Connection is set to live, but the sending client is not built yet."
         counts[m.status] += 1
     await db.commit()
@@ -116,7 +123,8 @@ async def camera_warning(db: AsyncSession, case: Case, officer: Officer) -> Warn
     db.add(w)
     case.status = "warning_issued"
     await db.flush()
-    queue(db, "sms", "warning", str(w.id), w.text)
+    queue(db, "sms", "warning", str(w.id), w.text,
+          facts={"number": number, "offence": o.label, "place": case.camera.place, "when": _when(case.observed_at)})
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="warning.generated",
                        record_type="case", record_id=str(case.id),
                        detail={"case": case.number, "warning": number, "wording": source,
@@ -130,7 +138,9 @@ async def after_challan(db: AsyncSession, case: Case, challan: Challan) -> None:
                                   offence_en=o.label.lower(), place=case.camera.place, when=_when(case.observed_at),
                                   fine=f"{o.fine_inr:,}")
     queue(db, "echallan", "challan", str(challan.id))
-    queue(db, "sms", "challan", str(challan.id), body)
+    queue(db, "sms", "challan", str(challan.id), body,
+          facts={"number": challan.number, "offence": o.label, "place": case.camera.place,
+                 "when": _when(case.observed_at), "fine": f"{o.fine_inr:,}"})
 
 
 # --- owners: see, pay, appeal ------------------------------------------------------
@@ -193,7 +203,8 @@ async def decide_appeal(db: AsyncSession, officer: Officer, appeal_id: uuid.UUID
         queue(db, "echallan", "challan", str(ch.id))  # tell NIC it is withdrawn
         queue(db, "sms", "challan", str(ch.id),
               f"{{owner}} ji, e-challan {ch.number} (vahan {{plate}}) appeal ke baad radd kar diya gaya hai. / "
-              f"e-Challan {ch.number} for vehicle {{plate}} has been cancelled after your appeal.")
+              f"e-Challan {ch.number} for vehicle {{plate}} has been cancelled after your appeal.",
+              facts={"number": ch.number, "cancelled": True})
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action=f"appeal.{decision}",
                        record_type="case", record_id=str(case.id),
                        detail={"case": case.number, "challan": ch.number, "officer": officer.full_name,

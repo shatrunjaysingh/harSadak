@@ -16,7 +16,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import audit, rbac, scope
+from app.core import audit, crypto, rbac, scope
 from app.core.security import hash_password
 from app.models import Jurisdiction, Officer
 from app.services import passwords
@@ -89,9 +89,23 @@ async def create(db: AsyncSession, actor: Officer, *, username: str, full_name: 
 
 async def update(db: AsyncSession, actor: Officer, target: Officer, *, role: str | None = None,
                  jurisdiction_path: str | None = None, active: bool | None = None, full_name: str | None = None,
-                 designation: str | None = None, badge_no: str | None = None) -> Officer:
+                 designation: str | None = None, badge_no: str | None = None, phone: str | None = None,
+                 camera_alerts: bool | None = None) -> Officer:
     _check_can_manage(actor, target)
     changes: dict = {}
+    if phone is not None:
+        if phone.strip() and not crypto.phone_digits(phone):
+            raise OfficerError("That is not a mobile number (10 digits, or with +91).")
+        target.phone_encrypted = crypto.encrypt_json({"phone": crypto.phone_digits(phone)}) if phone.strip() else None
+        target.phone_hint = crypto.phone_hint(phone) if phone.strip() else None
+        changes["phone"] = True  # the number itself is never copied into the log
+        if not phone.strip():
+            target.camera_alerts = False
+    if camera_alerts is not None and camera_alerts != target.camera_alerts:
+        if camera_alerts and not target.phone_encrypted:
+            raise OfficerError("Add a mobile number first.")
+        changes["camera_alerts"] = [target.camera_alerts, camera_alerts]
+        target.camera_alerts = camera_alerts
     if role is not None or jurisdiction_path is not None:
         new_role, new_path = role or target.role, jurisdiction_path or target.jurisdiction_path
         await _check_grant(db, actor, new_role, new_path)

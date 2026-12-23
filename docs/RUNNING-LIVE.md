@@ -153,3 +153,25 @@ other users of that computer could see. Run it on a server only its administrato
 - Citizens can record inside the app: no sound, a clock check, GPS at the marked moment, a
   fingerprint made when recording stops. Officers see these checks on the report. Still a
   warning only, never a challan.
+
+## Messages and the helpline bot (Indicus Chat & Messaging)
+
+Everything that goes to a person — a warning or challan notice to the vehicle owner, an update to someone who reported, a camera alert to a supervisor — waits in the outbox and is sent through Indicus every minute. Indicus sends it on the department's own WhatsApp number, falling back to SMS, and keeps opt-outs, the message log and delivery receipts. Each message carries the reference `harsadak:<id>`, so a retry never sends twice.
+
+What is never sent:
+- a demonstration challan;
+- anything to a number that is not a real mobile (the sample registry's numbers are not), which is marked "cannot be sent" once and not retried.
+
+Owner names and mobile numbers are decrypted only at the moment of sending, and go only to Indicus. The outbox screen shows the notice number, its state and delivery, never who it went to or what it said.
+
+**Set up in Indicus** (needs an Indicus version with `POST /channels/send` and the Traffic department template; branch `harsadak-messaging` of the Indicus repository):
+1. Connect → Channels: connect WhatsApp (Meta or a vendor) and SMS. For India, the SMS sender ID and templates must be registered on DLT in the department's name, and WhatsApp messages sent first by the department need templates approved by Meta.
+2. API keys: make a key with the **Campaign operator** role (it holds `message:send`). The key used for agents and the document engine does not have it, on purpose.
+3. Chat & Messaging → Connect a system → **Traffic department**: the address and key from step 2 below.
+
+**Set up here** (Administration → Connections):
+1. *Messages: WhatsApp and SMS* → Live, paste the Campaign operator key, the channel order (`whatsapp,sms`), and the WhatsApp template names and DLT template IDs. Test sends nothing; it only checks the key.
+2. *Helpline bot* → Make a key. It shows the helpline address and the key once; put both in Indicus (step 3 above). The bot can then tell an owner about the warnings and challans on their verified mobile, or one notice when they give its number and the vehicle number together, and tell a citizen what happened to their report. It never gets owner names, addresses or numbers.
+3. Administration → Officers → Camera alerts: add a mobile for each supervisor who should hear when a camera in their area stops sending video. Fixed cameras always alert; a vehicle's camera only while it is streamed.
+
+Set `PUBLIC_WEB_URL` (owner portal links) and `PUBLIC_API_URL` (the address Indicus reaches this API at, https) in production.
