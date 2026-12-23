@@ -52,7 +52,8 @@ Nothing is used for any other purpose: no profiling beyond the repeat-offender l
 | Owner name, address, mobile | VAHAN | **encrypted** (Fernet), decrypted only to print the challan and to send the message | nobody on screen; printed on the challan PDF | with the case |
 | Challan PDF (owner name and address) | generated | evidence store | officers of that area; the owner, with challan number **and** vehicle number | 3 years |
 | Citizen recording | reporter's phone, sealed by the app | evidence store | officers of that area | 90 days unless it becomes a challan |
-| Reporter's mobile | reporter (optional) | **encrypted**; also a keyed hash, so the helpline can find the reporter's own reports by phone | nobody | 30 days after the decision |
+| Reporter's mobile | reporter (optional) | **encrypted**; also a keyed hash, so the helpline can find the reporter's own reports by phone, and to cap rewards per phone | nobody | 30 days after the decision, or until an earned reward is paid, lapses or is void |
+| Reporter's UPI ID | reporter, only to claim an earned reward (if the state runs rewards) | **encrypted** | the state administrator who makes the payment list; the paying office | deleted when the reward is marked paid |
 | GPS of patrol vehicles | crew phone | database | supervisors of that area | 30 days |
 | Officer actions | system | hash-chained audit log | auditors and administrators of that area | not deleted |
 | Monthly counts | derived | public page | anyone | not personal |
@@ -69,6 +70,7 @@ What is removed under retention: the pictures, plate crops, challan PDF, VAHAN l
 | Indicus (AI second look) | cropped, face-blurred picture and case number; no name, address or mobile | second opinion, clearing candidates | **[State]** see risk R6: the model behind it may be outside India |
 | WhatsApp (Meta) / SMS operator | as messaging | delivery | Meta's servers may be outside India |
 | Courts | the challan file and the Section 63 certificate | contested challans | |
+| The state's paying office (treasury or bank) | for each earned reward: report reference, UPI ID, amount | paying citizen rewards, if the state runs them | the state's own |
 | The state's map tile server | location of a case | map on the challan | the state's own server |
 
 No other outside service is called. The system is installed on the state's own server.
@@ -91,6 +93,7 @@ Scored before / after the controls: likelihood × impact, each Low, Medium or Hi
 | R10 | **Crew location tracked beyond duty** | GPS only during a shift the crew starts; 30 days | Low |
 | R11 | **Data kept too long** | Retention runs daily; the periods are on the public privacy notice; floors so evidence for appeals and courts is not lost | Low |
 | R12 | **Evidence challenged in court** | SHA-256 of every file; clock checks; surveyed camera positions; Section 63 BSA certificate drafted | **[Legal]** review the certificate |
+| R14 | **Rewards drive false or staged reports** | Off by default; earned only by a challan that stood the appeal time (or was paid), made from an in-app recording and decided by a second officer; a monthly cap per mobile; void if the challan is cancelled; UPI asked only after a reward is earned; the payment list is audited with who made it | Medium → Low. **[State]** decide the amount, the cap, and whether staff of the police and transport departments may claim |
 | R13 | **Function creep:** other departments ask for the data | No interface for it; the purposes above are fixed in code | **[State]** written policy: requests only by court order or under a named law, each recorded |
 
 ## 7. People's rights
@@ -112,7 +115,8 @@ Scored before / after the controls: likelihood × impact, each Low, Medium or Hi
 7. **[State]** Commission the CERT-In empanelled security audit.
 8. **[State]** Write the policy on requests from other departments (R13).
 9. **[State]** Decide whether control-room raw video is kept and for how long (R3).
-10. Review this assessment after the pilot's first three months, and whenever a camera type, offence or recipient is added.
+10. **[State]** If rewards are to run: issue the order with the amount, the cap and who may claim (R14), and name the paying office.
+11. Review this assessment after the pilot's first three months, and whenever a camera type, offence or recipient is added.
 
 ## 9. Sign-off
 

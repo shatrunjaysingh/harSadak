@@ -214,6 +214,62 @@ async def set_citizen_challans(body: CitizenChallansIn, db: DbSession, officer: 
         raise HTTPException(422, str(e))
 
 
+# --- citizen rewards -------------------------------------------------------------------
+
+class RewardsIn(BaseModel):
+    on: bool
+    order_ref: str = Field("", max_length=200)
+    amount_inr: int = 0
+    when: str = "stood"
+    hold_days: int = 30
+    monthly_cap: int = 5
+    claim_days: int = 90
+
+
+@router.get("/rewards", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def rewards_summary(db: DbSession) -> dict[str, Any]:
+    from app.services import rewards
+
+    return await rewards.summary(db)
+
+
+@router.put("/rewards", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_rewards(body: RewardsIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import rewards
+
+    try:
+        return await rewards.set_rules(db, officer, **body.model_dump())
+    except rewards.RewardError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.post("/rewards/batch", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def reward_batch(db: DbSession, officer: CurrentOfficer) -> Response:
+    """The payment list for the treasury: holds UPI IDs, so it is not cached and its making is audited."""
+    from app.services import rewards
+
+    try:
+        batch, data = await rewards.make_batch(db, officer)
+    except rewards.RewardError as e:
+        raise HTTPException(409, str(e))
+    return Response(data, media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{batch}.csv"', "Cache-Control": "no-store", "X-Batch": batch})
+
+
+class RewardsPaidIn(BaseModel):
+    paid_ref: str = Field(max_length=64)
+
+
+@router.post("/rewards/batch/{batch}/paid", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def reward_batch_paid(batch: str, body: RewardsPaidIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import rewards
+
+    try:
+        return {"paid": await rewards.mark_paid(db, officer, batch[:24], body.paid_ref)}
+    except rewards.RewardError as e:
+        raise HTTPException(409, str(e))
+
+
 # --- NIC e-Challan hand-over files --------------------------------------------------
 
 def _batch_out(b) -> dict[str, Any]:

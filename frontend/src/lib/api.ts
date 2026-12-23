@@ -312,6 +312,14 @@ export type NicBatch = { id: string; number: string; rows: number; sha256: strin
   made_at: string; uploaded_at: string | null; numbered: number };
 export type CitizenChallanRules = { on: boolean; notification_ref: string; offences: string[]; max_age_days: number };
 
+export type RewardRules = { on: boolean; order_ref: string; amount_inr: number; when: "stood" | "paid"; hold_days: number;
+  monthly_cap: number; claim_days: number };
+export type RewardSummary = { rules: RewardRules; by_status: Record<string, { count: number; inr: number }>;
+  batches: { batch: string; rewards: number; inr: number; paid_at: string | null }[] };
+/** What a reporter sees about their reward. */
+export type ReporterReward = { status: "earned" | "claimed" | "in_batch" | "paid" | "void" | "lapsed"; amount_inr: number;
+  claim_by: string | null; paid_at: string | null };
+
 export type PatrolPlan = {
   day: string;
   area: string;
@@ -363,7 +371,8 @@ export type Dashboard =
 export const publicApi = {
   dashboard: () => call<Dashboard>("/public/dashboard"),
   privacy: () => call<{ two_step_sign_in: boolean; fiduciary: string; grievance: { officer: string; email: string; phone: string }; updated: string;
-    retention_days: Record<string, number>; gps_keep_days: number; product: string }>("/public/privacy"),
+    retention_days: Record<string, number>; gps_keep_days: number; product: string;
+    rewards: { on: boolean; amount_inr?: number } }>("/public/privacy"),
   time: () => call<{ ms: number }>("/public/time"),
   areas: () => call<Area[]>("/public/areas"),
   violations: () => call<Record<string, { label: string; label_hi: string }>>("/public/violations"),
@@ -377,7 +386,9 @@ export const publicApi = {
     return body as { reference: string; key: string; message: string };
   },
   status: (reference: string, key: string) =>
-    call<{ status: string; message: string }>("/public/reports/status", { method: "POST", body: JSON.stringify({ reference, key }) }),
+    call<{ status: string; message: string; reward: ReporterReward | null }>("/public/reports/status", { method: "POST", body: JSON.stringify({ reference, key }) }),
+  claimReward: (reference: string, key: string, upi: string) =>
+    call<{ reward: ReporterReward }>("/public/reports/reward", { method: "POST", body: JSON.stringify({ reference, key, upi }) }),
 };
 
 export const REPORT_STATUS: Record<string, string> = {
@@ -512,6 +523,19 @@ export const adminApi = {
       body: JSON.stringify({ warning_period_end }),
     }),
   citizenChallans: () => call<CitizenChallanRules>("/settings/policies/citizen-challans"),
+  rewards: () => call<RewardSummary>("/settings/rewards"),
+  setRewards: (r: RewardRules) => call<RewardRules>("/settings/rewards", { method: "PUT", body: JSON.stringify(r) }),
+  /** The payment list holds UPI IDs: downloaded straight to a file, never kept in the page. */
+  rewardBatch: async () => {
+    const res = await fetch("/api/v1/settings/rewards/batch", { method: "POST", credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
+    }
+    return { batch: res.headers.get("X-Batch") ?? "rewards", file: await res.blob() };
+  },
+  rewardsPaid: (batch: string, paid_ref: string) =>
+    call<{ paid: number }>(`/settings/rewards/batch/${encodeURIComponent(batch)}/paid`, { method: "POST", body: JSON.stringify({ paid_ref }) }),
   setCitizenChallans: (r: CitizenChallanRules) =>
     call<CitizenChallanRules>("/settings/policies/citizen-challans", { method: "PUT", body: JSON.stringify(r) }),
   areas: () => call<AreaRow[]>("/settings/areas"),

@@ -119,12 +119,17 @@ async def submit(db: AsyncSession, r: ReportIn, files: list[tuple[bytes, str]]) 
     return rep, key
 
 
-async def status_for_reporter(db: AsyncSession, reference: str, key: str) -> str | None:
+async def report_for_reporter(db: AsyncSession, reference: str, key: str) -> CitizenReport | None:
     rep = (await db.execute(select(CitizenReport).where(CitizenReport.reference == reference.strip().upper())
                             )).scalar_one_or_none()
     if rep is None or not hmac.compare_digest(rep.key_hash, _hash_key(key)):
         return None
-    return rep.status
+    return rep
+
+
+async def status_for_reporter(db: AsyncSession, reference: str, key: str) -> str | None:
+    rep = await report_for_reporter(db, reference, key)
+    return rep.status if rep else None
 
 
 async def get_for(db: AsyncSession, officer: Officer, report_id: uuid.UUID) -> CitizenReport | None:

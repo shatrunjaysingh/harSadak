@@ -152,8 +152,12 @@ async def run(db: AsyncSession, now: datetime | None = None, dry_run: bool = Fal
             rep.reporter_contact_encrypted, rep.purged_at = None, now
 
     # The reporter's mobile, once they have been told.
+    from app.services import rewards
+
     for rep in (await db.execute(select(CitizenReport).where(
-            CitizenReport.reporter_contact_encrypted.is_not(None), CitizenReport.decided_at < ago["contact"]))).scalars():
+            CitizenReport.reporter_contact_encrypted.is_not(None), CitizenReport.decided_at < ago["contact"],
+            # Kept while a reward is still to be claimed or paid: the reporter must be told.
+            CitizenReport.id.not_in(rewards.holds_contact())))).scalars():
         out["contacts"] += 1
         if not dry_run:
             rep.reporter_contact_encrypted = None
@@ -193,6 +197,10 @@ async def run_forever(session_factory, every_s: int = 3600) -> None:
         try:
             today = datetime.now(UTC).date()
             if last != today:
+                from app.services import rewards
+
+                async with session_factory() as db:
+                    await rewards.sweep(db)  # first: a reward keeps the reporter's mobile
                 async with session_factory() as db:
                     await run(db)
                 last = today

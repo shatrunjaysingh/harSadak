@@ -32,6 +32,9 @@ export default function PrivacyPage() {
           <li><b>Road cameras and patrol vehicles</b> record traffic to find violations of the Motor Vehicles Act. Faces are blurred before anyone sees a picture. The system keeps the picture of a violation, the vehicle number, the place (GPS) and the time.</li>
           <li><b>The vehicle&apos;s registration record</b> (owner&apos;s name, address, mobile) is looked up in VAHAN only after an officer has confirmed the number, and only to send the warning or challan. Officers do not see the owner&apos;s name, address or mobile on screen.</li>
           <li><b>If you report a violation</b>: your recording, its GPS position and time, and, if you give it, your mobile number to tell you the outcome. You report by choice. The vehicle owner is never told who reported.</li>
+          {p?.rewards?.on && (
+            <li><b>If your report earns a reward</b>: the UPI ID you give to claim it, kept encrypted, used only to pay it, and deleted once it is paid. Your mobile number is kept until the reward is paid or closed, so you can be told. We ask for nothing unless a reward is earned.</li>
+          )}
           <li><b>If you received a challan</b> and look it up or appeal: what you type in, to find it and decide the appeal.</li>
           <li><b>Officers and patrol crews</b>: their accounts, every action they take (in a tamper-evident log), and the patrol vehicle&apos;s position while on duty.</li>
         </ul>
@@ -46,6 +49,7 @@ export default function PrivacyPage() {
           <li><b>VAHAN</b>: the vehicle number, to find the registered owner.</li>
           <li><b>The messaging service</b> (Indicus, on the state&apos;s account), which sends the SMS or WhatsApp: the mobile number and the message.</li>
           <li><b>The AI second look</b> (through Indicus): a cropped picture of the vehicle with faces blurred, and the case number. No name, address or mobile.</li>
+          {p?.rewards?.on && <li><b>The state&apos;s paying office</b>, for an earned reward: your UPI ID, the report reference and the amount.</li>}
           <li><b>Courts</b>, when a challan is contested there.</li>
         </ul>
 

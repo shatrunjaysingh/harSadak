@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { JunctionEditor } from "@/components/JunctionEditor";
 import { LaneEditor } from "@/components/LaneEditor";
 import { useOfficer } from "@/components/OfficerShell";
-import { ROLE_NAME, VIOLATION_LABEL, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type CitizenChallanRules, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
+import { ROLE_NAME, VIOLATION_LABEL, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type CitizenChallanRules, type IntegrationRow, type OfficerRow, type RewardRules, type RewardSummary, type RoleRow } from "@/lib/api";
 import { when } from "@/lib/format";
 
 function useLoad<T>(fn: () => Promise<T>) {
@@ -435,6 +435,127 @@ function PublicDashboardCard() {
   );
 }
 
+const REWARD_STATUS: [string, string, string][] = [
+  ["earned", "Earned, not claimed", "badge-warning"], ["claimed", "Claimed, to pay", "badge-warning"],
+  ["in_batch", "On a payment list", "badge"], ["paid", "Paid", "badge-success"],
+  ["void", "Void: challan cancelled", "badge"], ["lapsed", "Lapsed: not claimed", "badge"], ["over_cap", "Over the monthly limit", "badge"],
+];
+
+/** Rewards for citizen reports that became a challan which stood. The state sets the amount. */
+export function RewardsCard() {
+  const { officer } = useOfficer();
+  const [s, setS] = useState<RewardSummary | null>(null);
+  const [r, setR] = useState<RewardRules | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [paidRef, setPaidRef] = useState<Record<string, string>>({});
+  const load = useCallback(() => adminApi.rewards().then((x) => { setS(x); setR(x.rules); }, () => setS(null)), []);
+  useEffect(() => { load(); }, [load]);
+  if (!s || !r) return null;
+  const state = officer && !officer.jurisdiction_path.includes("/");
+  const save = async (on: boolean) => {
+    setMsg(null);
+    try { setR(await adminApi.setRewards({ ...r, on })); setMsg(on ? "Saved. Rewards are checked once a day." : "Saved."); load(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+  const makeList = async () => {
+    setMsg(null);
+    try {
+      const { batch, file } = await adminApi.rewardBatch();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = `${batch}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      setMsg(`Payment list ${batch} downloaded. It holds UPI IDs: give it only to the paying office, then delete it.`);
+      load();
+    } catch (e) { setMsg((e as Error).message); }
+  };
+  const markPaid = async (batch: string) => {
+    setMsg(null);
+    try { const x = await adminApi.rewardsPaid(batch, paidRef[batch] ?? ""); setMsg(`${x.paid} rewards marked paid; the reporters are told.`); load(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+  const num = (k: keyof RewardRules, v: string) => setR({ ...r, [k]: Number(v) || 0 });
+  const toPay = s.by_status.claimed;
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-medium">Rewards for citizen reports</div>
+        <span className={r.on ? "badge-success" : "badge"}>{r.on ? `On: ₹${r.amount_inr.toLocaleString("en-IN")} each` : "Off"}</span>
+      </div>
+      <p className="text-sm2 text-muted">
+        A reporter earns the amount below when their report became a challan that stood (no appeal won) or was paid.
+        They claim it on the report status page with their reference and key, giving a UPI ID. Payment is made by the
+        state&apos;s paying office from a list made here; nothing is paid from this system. Needs challans from citizen reports turned on.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <label className="block text-sm2 sm:col-span-3">Government order that sets the scheme (number and date)
+          <input className="input mt-1" value={r.order_ref} disabled={!state} maxLength={200} onChange={(e) => setR({ ...r, order_ref: e.target.value })}
+            placeholder="e.g. Transport Dept. order 45/2027 dated 3 Feb 2027" />
+        </label>
+        <label className="block text-sm2">Amount (₹), as the state decided
+          <input className="input mt-1" type="number" min={0} max={10000} value={r.amount_inr || ""} disabled={!state} onChange={(e) => num("amount_inr", e.target.value)} />
+        </label>
+        <label className="block text-sm2">Earned when the challan
+          <select className="input mt-1" value={r.when} disabled={!state} onChange={(e) => setR({ ...r, when: e.target.value as RewardRules["when"] })}>
+            <option value="stood">stood for the appeal time</option>
+            <option value="paid">was paid (NIC payment report)</option>
+          </select>
+        </label>
+        {r.when === "stood" && (
+          <label className="block text-sm2">Days for appeals
+            <input className="input mt-1" type="number" min={7} max={180} value={r.hold_days} disabled={!state} onChange={(e) => num("hold_days", e.target.value)} />
+          </label>
+        )}
+        <label className="block text-sm2">Most rewards per mobile each month
+          <input className="input mt-1" type="number" min={1} max={100} value={r.monthly_cap} disabled={!state} onChange={(e) => num("monthly_cap", e.target.value)} />
+        </label>
+        <label className="block text-sm2">Days to claim
+          <input className="input mt-1" type="number" min={30} max={365} value={r.claim_days} disabled={!state} onChange={(e) => num("claim_days", e.target.value)} />
+        </label>
+      </div>
+      {state ? (
+        <div className="mt-3 flex gap-2">
+          <button className={r.on ? "btn-secondary" : "btn-primary"} onClick={() => save(!r.on)}>{r.on ? "Turn off" : "Turn on"}</button>
+          {r.on && <button className="btn-ghost" onClick={() => save(true)}>Save changes</button>}
+        </div>
+      ) : <p className="mt-2 text-xs2 text-muted">Only a state-level administrator can change the scheme or handle payments.</p>}
+
+      {Object.keys(s.by_status).length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2 text-sm2">
+          {REWARD_STATUS.filter(([k]) => s.by_status[k]).map(([k, label, badge]) => (
+            <span key={k} className={badge}>{label}: {s.by_status[k].count}{s.by_status[k].inr ? ` · ₹${s.by_status[k].inr.toLocaleString("en-IN")}` : ""}</span>
+          ))}
+        </div>
+      )}
+      {state && (
+        <div className="mt-4">
+          <button className="btn-secondary" disabled={!toPay} onClick={makeList}>
+            Make payment list{toPay ? ` (${toPay.count} · ₹${toPay.inr.toLocaleString("en-IN")})` : ""}
+          </button>
+          {s.batches.length > 0 && (
+            <table className="mt-3 w-full text-sm2">
+              <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">List</th><th>Rewards</th><th>Total</th><th>Paid</th></tr></thead>
+              <tbody>{s.batches.map((b) => (
+                <tr key={b.batch} style={{ borderTop: "1px solid var(--border)" }}>
+                  <td className="mono py-1.5">{b.batch}</td><td className="tabular-nums">{b.rewards}</td>
+                  <td className="tabular-nums">₹{b.inr.toLocaleString("en-IN")}</td>
+                  <td>{b.paid_at ? <span className="badge-success">Paid {b.paid_at}</span> : (
+                    <span className="flex items-center gap-2">
+                      <input className="input !h-8 !py-1 text-sm2" placeholder="Treasury / bank reference" value={paidRef[b.batch] ?? ""} maxLength={64}
+                        onChange={(e) => setPaidRef({ ...paidRef, [b.batch]: e.target.value })} />
+                      <button className="btn-ghost whitespace-nowrap" onClick={() => markPaid(b.batch)}>Mark paid</button>
+                    </span>)}</td>
+                </tr>))}</tbody>
+            </table>
+          )}
+        </div>
+      )}
+      {msg && <p className="mt-2 text-sm2 text-muted">{msg}</p>}
+    </div>
+  );
+}
+
 function NicPayments() {
   const { officer } = useOfficer();
   const [msg, setMsg] = useState<string | null>(null);
@@ -539,6 +660,7 @@ export function RulesTab() {
         </div>
       </div>
       <CitizenChallansCard />
+      <RewardsCard />
       <PublicDashboardCard />
       <ServerHealthCard />
       <RetentionCard />
@@ -757,7 +879,8 @@ const ACTION: Record<string, string> = {
   "camera.created": "Camera added", "camera.updated": "Camera changed", "camera.surveyed": "Camera position surveyed",
   "case.ai_checked": "AI second look", "case.reopened": "Reopened after AI clearing",
   "report.forensics_checked": "Photo forensic check",
-  "camera.silent": "Camera went silent", "camera.back": "Camera back", "helpline.lookup": "Helpline bot looked something up",
+  "rewards.swept": "Rewards checked", "rewards.batch_made": "Reward payment list made", "rewards.paid": "Rewards marked paid",
+  "reward.claimed": "Reward claimed by reporter", "camera.silent": "Camera went silent", "camera.back": "Camera back", "helpline.lookup": "Helpline bot looked something up",
 };
 
 export function AuditTab() {

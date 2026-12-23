@@ -44,6 +44,7 @@ STATUS_FOR_REPORTER = {
     "submitted": "Received. An officer will look at it.",
     "warning_prepared": "An officer reviewed it and a warning is being sent to the vehicle owner. Thank you.",
     "not_actionable": "An officer reviewed it but could not act on it this time. Thank you for reporting.",
+    "sent_for_challan": "An officer reviewed it and sent it to another officer to decide on a challan. Thank you.",
 }
 
 
@@ -132,12 +133,34 @@ class StatusIn(BaseModel):
 
 
 @public.post("/reports/status")
-async def report_status(body: StatusIn, request: Request, db: DbSession) -> dict[str, str]:
+async def report_status(body: StatusIn, request: Request, db: DbSession) -> dict[str, Any]:
     _rate_limit(request)  # guessing keys costs the same as sending reports
-    s = await reports.status_for_reporter(db, body.reference, body.key)
-    if s is None:
+    rep = await reports.report_for_reporter(db, body.reference, body.key)
+    if rep is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No report with that reference and key.")
-    return {"status": s, "message": STATUS_FOR_REPORTER[s]}
+    from app.services import rewards
+
+    return {"status": rep.status, "message": STATUS_FOR_REPORTER.get(rep.status, "An officer is working on it."),
+            "reward": await rewards.for_report(db, rep)}
+
+
+class ClaimIn(StatusIn):
+    upi: str = Field(max_length=100)
+
+
+@public.post("/reports/reward")
+async def claim_reward(body: ClaimIn, request: Request, db: DbSession) -> dict[str, Any]:
+    """The reporter gives a UPI ID for an earned reward, with the reference and key."""
+    _rate_limit(request)
+    rep = await reports.report_for_reporter(db, body.reference, body.key)
+    if rep is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No report with that reference and key.")
+    from app.services import rewards
+
+    try:
+        return {"reward": await rewards.claim(db, rep, body.upi)}
+    except rewards.RewardError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
 
 
 def _summary(r: CitizenReport) -> dict[str, Any]:
@@ -269,9 +292,11 @@ async def dashboard(request: Request, db: DbSession) -> dict[str, Any]:
 async def privacy(db: DbSession) -> dict[str, Any]:
     """What the privacy notice needs that changes per state: who is responsible, who to
     complain to, and the retention periods actually in force."""
-    from app.services import integrations, retention
+    from app.services import integrations, retention, rewards
 
-    return {"two_step_sign_in": await integrations.feature_on(db, "two_step_sign_in"), "fiduciary": settings.privacy_fiduciary, "grievance": {
+    rw = await rewards.rules(db)
+    return {"rewards": {"on": rw["on"], "amount_inr": rw["amount_inr"]} if rw["on"] else {"on": False},
+            "two_step_sign_in": await integrations.feature_on(db, "two_step_sign_in"), "fiduciary": settings.privacy_fiduciary, "grievance": {
                 "officer": settings.privacy_grievance_officer, "email": settings.privacy_grievance_email,
                 "phone": settings.privacy_grievance_phone},
             "updated": settings.privacy_notice_updated, "retention_days": await retention.rules(db),
