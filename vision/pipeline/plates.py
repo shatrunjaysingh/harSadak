@@ -34,6 +34,10 @@ AS_DIGIT = {"O": "0", "Q": "0", "D": "0", "U": "0", "I": "1", "L": "1", "J": "1"
             "G": "6", "A": "4", "T": "7"}
 AS_LETTER = {v: k for k, v in {"O": "0", "I": "1", "Z": "2", "S": "5", "B": "8", "G": "6", "A": "4", "T": "7"}.items()}
 SWAP_COST = 0.12  # confidence lost per corrected character
+MAX_SWAPS = 2
+#: In the state code only the swaps OCR really makes; 6->G or 4->A there invents states
+#: out of digits (seen on real video: "645E657" became a Goa plate).
+STATE_SWAPS = {"0": "O", "1": "I", "8": "B", "5": "S"}
 
 
 @dataclass
@@ -73,15 +77,17 @@ def fix(raw: str, confidence: float = 1.0) -> Read | None:
             sr = n - 2 - d - k
             if not 0 <= sr <= 3:
                 continue
+            if any(not (c.isalpha() or c in STATE_SWAPS) for c in s[:2]):
+                continue
             got = _shape(s, "L" * 2 + "D" * d + "L" * sr + "D" * k)
-            if got and got[0][:2] in STATES:
+            if got and got[0][:2] in STATES and got[1] <= MAX_SWAPS:
                 rank = (got[1], (2 - d) + (4 - k))
                 if best is None or rank < best[:2]:
                     best = (*rank, got[0])
     for tail in (2, 1):  # Bharat series
         if n == 8 + tail:
             got = _shape(s, "DD" + "LL" + "DDDD" + "L" * tail)
-            if got and got[0][2:4] == "BH":
+            if got and got[0][2:4] == "BH" and got[1] <= MAX_SWAPS:
                 rank = (got[1], 0)
                 if best is None or rank < best[:2]:
                     best = (*rank, got[0])
@@ -149,7 +155,7 @@ class Reader:
     def read_crop(self, crop: np.ndarray) -> Read | None:
         img = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB), (128, 64), interpolation=cv2.INTER_LINEAR)
         self.reader.setInput(img[None].astype(np.uint8))
-        probs = np.asarray(self.reader.forward()).reshape(10, len(ALPHABET))
+        probs = np.asarray(self.reader.forward("plate")).reshape(10, len(ALPHABET))
         idx = probs.argmax(1)
         raw = "".join(ALPHABET[i] for i in idx).replace("_", "")
         conf = float(np.prod(probs.max(1)) ** (1 / 10))
