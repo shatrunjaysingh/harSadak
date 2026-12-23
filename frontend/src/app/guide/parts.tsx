@@ -27,9 +27,10 @@ export function Step({ n, hi, en }: { n?: number; hi: React.ReactNode; en: React
   );
 }
 
-export function Part({ hi, en, children }: { hi: string; en: string; children: React.ReactNode }) {
+/** id: the anchor the help button on each screen opens (OfficerShell helpFor). */
+export function Part({ id, hi, en, children }: { id?: string; hi: string; en: string; children: React.ReactNode }) {
   return (
-    <section className="guide-part">
+    <section className="guide-part" id={id}>
       <h2><span lang="hi">{hi}</span> <span className="guide-en">/ {en}</span></h2>
       <ol>{children}</ol>
     </section>

@@ -39,7 +39,11 @@ export default function AdminPage() {
         {allowed.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id);
+              // Kept in the address, so a reload, a shared link and the help button know the tab.
+              window.history.replaceState(null, "", `?tab=${id}`);
+            }}
             className="flex items-center gap-1.5 px-3 py-2 text-sm2"
             style={{ borderBottom: `2px solid ${tab === id ? "var(--accent)" : "transparent"}`, color: tab === id ? "var(--fg)" : "var(--muted)", marginBottom: -1 }}
           >

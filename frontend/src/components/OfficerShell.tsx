@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, BookOpen, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, Truck, TriangleAlert } from "lucide-react";
+import { Activity, BarChart3, BookOpen, CircleHelp, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, Truck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -89,7 +89,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
               <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>{PRODUCT_NAME}</span></span>
             <span className="text-right text-xs2 text-muted">
               {officer.full_name} · {officer.badge_no}
-              <a href="/guide/field" target="_blank" rel="noopener" className="ml-3 underline">{t("Guide")}</a>
+              <HelpButton role={officer.role} inline />
               <button onClick={() => signOut()} className="ml-3 underline">{t("Sign out")}</button>
               <LangSwitch className="ml-3 align-middle" />
             </span>
@@ -172,7 +172,8 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             <LangSwitch className="mt-3" style={{ color: "var(--sidebar-muted)" }} />
           </div>
         </aside>
-        <main className="min-w-0 flex-1 px-8 py-7">
+        <main className="relative min-w-0 flex-1 px-8 py-7">
+            <HelpButton role={officer.role} />
             {can(officer, "patrol:read") && !officer.must_set_up_two_step && path !== "/health" && <SilentAlert />}
             {children}
             {idleBanner}</main>
@@ -236,7 +237,7 @@ function SilentAlert() {
   }, []);
   if (!silent.length) return null;
   return (
-    <Link href="/health" className="mb-5 flex items-center gap-2 rounded px-3 py-2 text-sm2"
+    <Link href="/health" className="mb-5 mr-12 flex items-center gap-2 rounded px-3 py-2 text-sm2"
       style={{ background: "var(--danger-soft)", color: "var(--danger)" }} role="alert">
       <TriangleAlert size={15} />
       {silent.length === 1 ? tr("{name} has stopped reporting.", { name: silent[0] }) : tr("{n} cameras have stopped reporting.", { n: silent.length })} {tr("Open camera health.")}
@@ -245,6 +246,37 @@ function SilentAlert() {
 }
 
 /** The printable guide for the officer's role (app/guide). */
+/** The guide section for the screen in front of the officer (guide/*: Part id). */
+export function helpFor(role: string, path: string, search: string): string {
+  if (role === "field" || path.startsWith("/duty")) return "/guide/field#start";
+  if (path.startsWith("/admin")) {
+    const tab = new URLSearchParams(search).get("tab") ?? "officers";
+    const part = { officers: "officers", cameras: "cameras", outbox: "nic", audit: "nic" }[tab] ?? "rules";
+    return `/guide/admin#${part}`;
+  }
+  if (path.startsWith("/fleet") || path.startsWith("/health")) return "/guide/admin#cameras";
+  if (path.startsWith("/reports") || path.startsWith("/appeals")) return "/guide/reviewer#reports";
+  if (/^\/cases\/[^/]+/.test(path)) return "/guide/reviewer#plate";
+  if (path.startsWith("/cases")) return "/guide/reviewer#open";
+  if (path.startsWith("/account")) return "/guide/reviewer#sign-in";
+  return guideFor(role);
+}
+
+/** "?" on every screen: opens the guide, in a new tab, at this screen's section. */
+function HelpButton({ role, inline = false }: { role: string; inline?: boolean }) {
+  const t = useT();
+  const open = () => window.open(helpFor(role, window.location.pathname, window.location.search), "_blank", "noopener");
+  return (
+    <button type="button" onClick={open} title={t("Help for this screen")} aria-label={t("Help for this screen")}
+      className={inline ? "ml-3 inline-flex items-center gap-1 align-middle underline" :
+        "absolute right-6 top-5 z-10 flex h-9 w-9 items-center justify-center rounded-full"}
+      style={inline ? undefined : { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--muted)", boxShadow: "0 1px 3px rgba(0,0,0,.08)" }}>
+      <CircleHelp size={inline ? 14 : 18} />
+      {inline && t("Help")}
+    </button>
+  );
+}
+
 function guideFor(role: string): string {
   if (role === "admin" || role === "state_admin") return "/guide/admin";
   if (role === "field") return "/guide/field";

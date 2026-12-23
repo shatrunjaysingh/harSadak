@@ -10,21 +10,21 @@ export default function AdminGuide() {
         en={<>Everything is under Administration, limited to your area, and every change is recorded in the audit log. Administrators do not decide cases: whoever creates accounts cannot issue challans.</>}
       />
 
-      <Part hi="1. अधिकारी और भूमिकाएँ" en="1. Officers and roles">
+      <Part id="officers" hi="1. अधिकारी और भूमिकाएँ" en="1. Officers and roles">
         <Step n={1} hi={<><UI hi="अधिकारी और भूमिकाएँ" en="Officers and roles" /> → <UI hi="खाता बनाएँ" en="Create account" />। आप अपनी भूमिका तक और अपने क्षेत्र के भीतर ही भूमिका दे सकते हैं। <UI hi="हर भूमिका क्या कर सकती है" en="What each role can do" /> में सूची है: समीक्षक निर्णय करते हैं, पर्यवेक्षक गश्त योजना भी देखते हैं, ऑडिटर केवल पढ़ते हैं, फ़ील्ड स्टाफ़ कोई मामला नहीं देखते।</>}
           en={<>Officers and roles → Create account. You can give a role up to your own, inside your own area. What each role can do lists them: reviewers decide, supervisors also see the patrol plan, auditors only read, field staff see no cases.</>} />
         <Step n={2} hi={<>भूला पासवर्ड: <UI hi="पासवर्ड रीसेट करें" en="Reset password" />। खोया फ़ोन: <UI hi="दो-चरण लॉगिन रीसेट करें (फ़ोन खो गया)" en="Reset two-step sign-in (lost phone)" />। अलर्ट पाने के लिए राज्य प्रशासक अपना मोबाइल यहाँ जोड़ें।</>}
           en={<>Forgotten password: Reset password. Lost phone: Reset two-step sign-in (lost phone). State administrators add their own mobile here to receive server alerts.</>} />
       </Part>
 
-      <Part hi="2. कैमरे और स्थान" en="2. Cameras and locations">
+      <Part id="cameras" hi="2. कैमरे और स्थान" en="2. Cameras and locations">
         <Step n={3} hi={<><UI hi="कैमरे और स्थान" en="Cameras and locations" /> → <UI hi="कैमरा जोड़ें" en="Add camera" />। फिर कैमरे के पास खड़े होकर <UI hi="सर्वे" en="Survey" /> और <UI hi="स्थिति सहेजें" en="Save position" />। सर्वे के बिना कैमरा चालान नहीं दे सकता (<UI hi="सर्वे नहीं: चालान नहीं" en="Not surveyed: no challans" />)।</>}
           en={<>Cameras and locations → Add camera. Then, standing at the camera, Survey and Save position. Without a survey a camera gives no challans (Not surveyed: no challans).</>} />
         <Step n={4} hi={<><UI hi="लेन" en="Lanes" /> में हर लेन और उसकी सही दिशा बनाएँ (गलत दिशा के लिए)। <UI hi="चौराहा" en="Junction" /> में स्टॉप लाइन और सिग्नल लैंप दोनों चिह्नित करें (लाल बत्ती और स्टॉप लाइन के मामलों के लिए दोनों ज़रूरी), और नो-पार्किंग क्षेत्र। कैमरा हिले तो फिर से चिह्नित करें।</>}
           en={<>In Lanes, draw each lane and its right direction (for wrong-side driving). In Junction, mark the stop line and the signal lamp (red-light and stop-line cases need both), and no-parking zones. If the camera moves, mark it again.</>} />
       </Part>
 
-      <Part hi="3. नियम और मॉड्यूल (अधिकतर केवल राज्य प्रशासक)" en="3. Rules and modules (mostly state administrators only)">
+      <Part id="rules" hi="3. नियम और मॉड्यूल (अधिकतर केवल राज्य प्रशासक)" en="3. Rules and modules (mostly state administrators only)">
         <Step n={5} hi={<><UI hi="चेतावनी अवधि" en="Warning period" />: इस तारीख तक स्वीकृत मामलों में जुर्माने की जगह चेतावनी जाती है। कम से कम 60 दिन, पहले से घोषित।</>}
           en={<>Warning period: until this date approved cases send a warning instead of a fine. At least 60 days, announced in advance.</>} />
         <Step n={6} hi={<><UI hi="नागरिक रिपोर्ट से चालान" en="Challans from citizen reports" /> शुरू में बंद है। राज्य की अधिसूचना (संख्या और तारीख) दर्ज करके ही चालू करें।</>}
@@ -37,7 +37,7 @@ export default function AdminGuide() {
           en={<>Two-step sign-in for every officer is off at first. Switch it on before real officers start. Set up your own two-step sign-in first (Password in the left menu), or the system will not let you switch it on.</>} />
       </Part>
 
-      <Part hi="4. NIC, ऑडिट, सर्वर" en="4. NIC, audit, server">
+      <Part id="nic" hi="4. NIC, ऑडिट, सर्वर" en="4. NIC, audit, server">
         <Step n={10} hi={<><UI hi="NIC ई-चालान के लिए सौंपने वाली फ़ाइलें" en="Hand-over files for NIC e-Challan" />: <UI hi="फ़ाइल बनाएँ" en="Make a file" />, NIC पोर्टल पर अपलोड करें, <UI hi="मैंने अपलोड कर दिया" en="I uploaded it" />, फिर NIC का एक्सपोर्ट <UI hi="NIC नंबर…" en="NIC numbers…" /> में। जुर्माना NIC पर ही भरा जाता है: हर महीने <UI hi="भुगतान रिपोर्ट अपलोड करें" en="Upload payment report" />।</>}
           en={<>Hand-over files for NIC e-Challan: Make a file, upload it on the NIC portal, I uploaded it, then NIC&apos;s export under NIC numbers…. Fines are paid on NIC only: Upload payment report every month.</>} />
         <Step n={11} hi={<><UI hi="ऑडिट लॉग" en="Audit log" /> में हर साइन-इन, निर्णय, मामला खोलना और सेटिंग बदलाव है। <UI hi="श्रृंखला जाँचें" en="Check the chain" /> बताता है कि कोई प्रविष्टि बदली या हटाई तो नहीं गई।</>}

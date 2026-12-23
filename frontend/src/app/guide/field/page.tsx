@@ -10,7 +10,7 @@ export default function FieldGuide() {
         en={<>Your job: start duty with a vehicle or a body camera, keep the phone running, and mark violations you see. You see no cases, plates or owner details, and you decide no challans.</>}
       />
 
-      <Part hi="1. ड्यूटी शुरू करें" en="1. Start the shift">
+      <Part id="start" hi="1. ड्यूटी शुरू करें" en="1. Start the shift">
         <Step n={1} hi={<>अपने यूज़रनेम और पासवर्ड से साइन इन करें। <UI hi="ड्यूटी पर" en="On duty" /> स्क्रीन अपने आप खुलती है।</>}
           en={<>Sign in with your username and password. The On duty screen opens by itself.</>} />
         <Step n={2} hi={<><UI hi="गश्ती वाहन" en="Patrol vehicle" /> चुनें, या पैदल हों तो <UI hi="पैदल, बॉडी कैमरा" en="On foot, body camera" /> चुनकर <UI hi="बॉडी कैमरा नंबर" en="Body camera number" /> डालें।</>}
@@ -19,7 +19,7 @@ export default function FieldGuide() {
           en={<>Press Go on duty. Allow location when the phone asks. Plug the phone in and keep this screen open for the whole shift.</>} />
       </Part>
 
-      <Part hi="2. शिफ़्ट के दौरान" en="2. During the shift">
+      <Part id="during" hi="2. शिफ़्ट के दौरान" en="2. During the shift">
         <Step n={4} hi={<><UI hi="आज की तैनाती" en="Today's posting" /> बताती है कि आज कहाँ जाना है। यह गोपनीय है: अपनी तैनाती किसी को न बताएँ।</>}
           en={<>Today&apos;s posting says where to go today. It is confidential: do not share where you are posted.</>} />
         <Step n={5} hi={<>फ़ोन को डैशबोर्ड पर रखें जहाँ से आसमान दिखे। <UI hi="GPS अच्छा" en="GPS good" /> दिखना चाहिए; <UI hi="GPS कमज़ोर" en="GPS weak" /> हो तो फ़ोन की जगह बदलें। कैमरे के साक्ष्य के लिए वाहन की स्थिति 30 मीटर के भीतर चाहिए।</>}
@@ -30,7 +30,7 @@ export default function FieldGuide() {
           en={<>No network? Positions and marks wait on the phone and go when the network is back. Leaving the phone in the vehicle is fine; this screen does not sign out for being left alone.</>} />
       </Part>
 
-      <Part hi="3. शिफ़्ट समाप्त करें" en="3. End the shift">
+      <Part id="end" hi="3. शिफ़्ट समाप्त करें" en="3. End the shift">
         <Step n={8} hi={<>ड्यूटी खत्म होने पर <UI hi="शिफ़्ट समाप्त करें" en="End shift" /> दबाएँ। लोकेशन केवल शिफ़्ट के दौरान भेजी जाती है, उसके बाद नहीं, और 30 दिन बाद हटा दी जाती है।</>}
           en={<>When duty ends, press End shift. Location is sent only during a shift, never after it, and removed after 30 days.</>} />
       </Part>

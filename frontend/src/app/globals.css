@@ -1445,7 +1445,8 @@ html:lang(hi) .mono { font-family: var(--font-mono), ui-monospace, monospace; }
 .guide h1 .guide-en { font-size: 16px; font-weight: 500; }
 .guide-who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); font-weight: 600; }
 .guide-head { border-bottom: 2px solid var(--accent); padding-bottom: 10px; margin-bottom: 14px; }
-.guide-part { margin-top: 14px; break-inside: avoid; }
+.guide-part { margin-top: 14px; break-inside: avoid; scroll-margin-top: 16px; }
+.guide-part:target h2 { background: var(--accent-soft, rgba(80,120,255,.12)); border-radius: 4px; }
 .guide-part h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
 .guide-part ol { display: grid; gap: 7px; }
 .guide-step { display: flex; gap: 10px; font-size: 14px; line-height: 1.45; break-inside: avoid; }
