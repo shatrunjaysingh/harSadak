@@ -235,6 +235,7 @@ async def manager_cameras(db: DbSession) -> list[dict[str, Any]]:
     stream address leaves the database, and only to the ingest token holder."""
     rows = (await db.execute(select(Camera).where(Camera.enabled.is_(True)).order_by(Camera.id))).scalars().all()
     out = [{"id": c.id, "kind": c.kind, "ingest": c.ingest, "vehicle_id": c.vehicle_id, "lanes": c.lanes or [],
+            "zones": c.zones or {},
             "stream": crypto.decrypt_json(c.stream_encrypted)["url"] if c.stream_encrypted else None} for c in rows]
     await audit.record(db, actor_type="service", actor_id="vision", action="camera.manager_read",
                        record_type="camera", record_id="*", detail={"cameras": [c.id for c in rows]})

@@ -138,8 +138,17 @@ export type CameraRow = {
   frames: number;
   lanes?: Lane[];
   lanes_at?: string | null;
+  zones?: Zones;
   snapshot_at?: string | null;
   snapshot_source?: string | null;
+};
+
+/** A fixed camera's junction markings, as fractions of the picture (0–1). */
+export type Zones = {
+  stop_line?: { line: [[number, number], [number, number]]; towards: [number, number] };
+  signal?: [[number, number], [number, number]];
+  no_parking?: [number, number][][];
+  no_parking_minutes?: number;
 };
 
 export type CaseDetail = Omit<CaseSummary, "detections"> & {
@@ -352,6 +361,11 @@ export const VIOLATION_LABEL: Record<string, string> = {
   no_helmet: "No helmet",
   triple_riding: "Triple riding",
   wrong_side: "Wrong side",
+  red_light: "Red light",
+  stop_line: "Stop line",
+  no_seatbelt: "No seatbelt",
+  phone_use: "Phone while driving",
+  no_parking: "No parking",
 };
 
 export const STATUS_LABEL: Record<string, string> = {
@@ -494,6 +508,8 @@ export const adminApi = {
   sendGps: (id: string, fixes: GpsFix[]) =>
     call<{ stored: number }>(`/cameras/${encodeURIComponent(id)}/gps`, { method: "POST", body: JSON.stringify({ fixes }) }),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
+  setZones: (id: string, zones: Zones) =>
+    call<CameraRow>(`/cameras/${encodeURIComponent(id)}/zones`, { method: "PUT", body: JSON.stringify(zones) }),
   setLanes: (id: string, lanes: Lane[]) =>
     call<CameraRow>(`/cameras/${encodeURIComponent(id)}/lanes`, { method: "PUT", body: JSON.stringify({ lanes }) }),
   uploadSnapshot: (id: string, f: File) => upload<CameraRow>(`/cameras/${encodeURIComponent(id)}/snapshot`, f),

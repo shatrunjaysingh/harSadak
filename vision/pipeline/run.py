@@ -28,7 +28,7 @@ from .faces import FaceBlur
 from .gps import GpsTrack
 from .helmet import HelmetClassifier
 from .plates import Reader
-from .rules import MOTOR, Lane, Rules
+from .rules import MOTOR, Lane, Rules, Zones
 from .tracker import Tracker
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -36,10 +36,10 @@ OUT = Path(__file__).resolve().parents[1] / "out"
 COLOUR = {"person": (87, 120, 4), "motorcycle": (235, 99, 37), "car": (9, 83, 180), "bus": (161, 105, 3), "truck": (161, 105, 3)}
 
 
-def load_camera(path: Path, w: int, h: int) -> tuple[str, list[Lane]]:
+def load_camera(path: Path, w: int, h: int) -> tuple[str, list[Lane], Zones]:
     cfg = json.loads(path.read_text())
     lanes = [Lane([(x * w, y * h) for x, y in lane["polygon"]], tuple(lane["direction"])) for lane in cfg.get("lanes", [])]
-    return cfg["camera_id"], lanes
+    return cfg["camera_id"], lanes, Zones.from_config(cfg.get("zones"), w, h)
 
 
 def main() -> None:
@@ -56,6 +56,9 @@ def main() -> None:
     ap.add_argument("--gps", type=Path, help="mobile cameras: the GPS log (CSV or GPX) recorded with the video")
     ap.add_argument("--helmet-candidates", type=int, default=0, metavar="PER_MINUTE",
                     help="with no helmet model: send up to N two-wheelers a minute for the AI second look (each costs a model call)")
+    ap.add_argument("--cabin-candidates", type=int, default=0, metavar="PER_MINUTE",
+                    help="send up to N cars a minute coming towards the camera for the AI second look on seatbelt "
+                         "and phone use (each costs a model call)")
     ap.add_argument("--clock-source", choices=("receiver", "camera_file", "camera_name", "camera_checked"),
                     help="whose clock gave the time (default: receiver with a .times file, else camera_file)")
     ap.add_argument("--clock-check", help="camera_checked: the time-code check, as JSON (offset_ms, checked_at, method); "
@@ -68,7 +71,7 @@ def main() -> None:
         raise SystemExit(f"cannot open {a.video}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    camera_id, lanes = load_camera(a.camera, w, h)
+    camera_id, lanes, zones = load_camera(a.camera, w, h)
     if a.per_second:
         a.every = max(1, round(fps / a.per_second))
     start = datetime.fromisoformat(a.start) if a.start else datetime.fromtimestamp(a.video.stat().st_mtime, IST)
@@ -89,11 +92,13 @@ def main() -> None:
     if a.tiles:
         detector = TiledDetector(Detector(conf=0.3), tile=a.tiles, overlap=a.tiles // 5)
     tracker = Tracker(MOTOR)  # vehicles are tracked; riders are matched to them each frame
-    rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0, checks_per_s=fps / a.every)
-    budget: dict[int, int] = {}  # minute of video -> candidates sent, to cap the model calls
+    rules = Rules(lanes, h, helmet=helmet, helmet_candidates=a.helmet_candidates > 0, checks_per_s=fps / a.every,
+                  zones=zones, fps=fps, cabin_candidates=a.cabin_candidates > 0)
+    budget: dict[tuple[str, int], int] = {}  # (kind, minute of video) -> candidates sent, to cap the model calls
     versions = {"detector": detector.version(), "runtime": getattr(detector, "base", detector).backend,
                 "faces": "yunet-2023mar+head-fallback",
-                "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1",
+                "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v2",
+                "cabin": "ai-candidates" if a.cabin_candidates else "off",
                 "plates": plates.version if plates else "off"}
 
     OUT.mkdir(exist_ok=True)
@@ -107,10 +112,10 @@ def main() -> None:
         for t in ended:
             for v in rules.finish(t):
                 if v.extra.get("candidate"):
-                    minute = int(v.frame_index / fps // 60)
-                    if budget.get(minute, 0) >= a.helmet_candidates:
+                    key = ("cabin" if v.extra.get("cabin") else "helmet", int(v.frame_index / fps // 60))
+                    if budget.get(key, 0) >= (a.cabin_candidates if v.extra.get("cabin") else a.helmet_candidates):
                         continue
-                    budget[minute] = budget.get(minute, 0) + 1
+                    budget[key] = budget.get(key, 0) + 1
                 at = when(v.frame_index)
                 fix = track.at(at) if track else None
                 rec = {"violation": v.violation, "track": v.track_id, "confidence": v.confidence,

@@ -217,3 +217,65 @@ def test_a_jam_does_not_count_one_person_on_several_bikes():
     got = assign_riders(bikes, people)
     assert sorted(len(v) for v in got.values()) == [2, 2]
     assert sum(len(v) for v in got.values()) == 4
+
+
+# --- junctions -----------------------------------------------------------------------
+
+def _junction(frames, zones, fps=10):
+    """frames: list of (signal colour, [dets]). The lamp is painted in the signal box."""
+    import cv2
+
+    from pipeline.rules import Zones
+
+    z = Zones.from_config(zones, 1280, 720)
+    tr, rules = Tracker({"car", "motorcycle"}), Rules([], 720, zones=z, fps=fps, checks_per_s=fps)
+    colour = {"red": (0, 0, 255), "green": (0, 255, 0), "amber": (0, 190, 255), "off": (40, 40, 40)}
+    found = []
+    for i, (lamp, dets) in enumerate(frames):
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        cv2.circle(frame, (1220, 60), 25, colour[lamp], -1)
+        active, ended = tr.update(i, dets)
+        rules.observe(i, lambda: frame, active, dets, frame)
+        for t in ended:
+            found += rules.finish(t)
+    for t in tr.flush():
+        found += rules.finish(t)
+    return found
+
+
+ZONES = {"stop_line": {"line": [[0, 0.5], [1, 0.5]], "towards": [0, 1]}, "signal": [[0.93, 0.03], [0.98, 0.14]]}
+
+
+def car(y, x=500):
+    return Det("car", (x, y, x + 200, y + 150), 0.9)
+
+
+def test_crossing_on_red_is_two_frames_crossing_on_green_is_nothing():
+    # red from the start; the car's front reaches the line (y=360) after 2 s
+    red = [("red", [car(100 + 10 * i)]) for i in range(40)]
+    v = _junction(red, ZONES)
+    assert [x.violation for x in v] == ["red_light", "red_light"]
+    assert {x.extra["frame"] for x in v} == {"before the stop line", "past the stop line"}
+    assert v[0].extra["red_for_s"] > 1 and any(b["label"] == "signal_red" for b in v[0].boxes)
+    green = [("green", [car(100 + 10 * i)]) for i in range(40)]
+    assert _junction(green, ZONES) == []
+
+
+def test_caught_by_the_change_is_not_booked():
+    # green, then red just before the car reaches the line: inside the grace period
+    frames = [("green" if i < 9 else "red", [car(100 + 10 * i)]) for i in range(40)]
+    assert _junction(frames, ZONES) == []
+
+
+def test_stopped_past_the_line_on_red():
+    # crosses on amber, then stands past the line while the light is red
+    frames = [("amber", [car(250 + 10 * i)]) for i in range(5)] + [("red", [car(300)]) for _ in range(60)]
+    assert [x.violation for x in _junction(frames, ZONES)] == ["stop_line"]
+
+
+def test_no_parking_only_after_the_limit():
+    zone = {"no_parking": [[[0.3, 0.3], [0.7, 0.3], [0.7, 0.9], [0.3, 0.9]]], "no_parking_minutes": 0.5}  # 30 s
+    still = [("off", [car(300)]) for _ in range(320)]
+    v = _junction(still, zone)
+    assert [x.violation for x in v] == ["no_parking"] and v[0].extra["limit_minutes"] == 0.5
+    assert _junction([("off", [car(300)]) for _ in range(200)], zone) == []  # 20 s: not yet

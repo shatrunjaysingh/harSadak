@@ -59,7 +59,7 @@ def command(spec: dict, work: Path, depot: Path | None, per_second: float) -> tu
     """The camera program for one camera, or None if it cannot run here."""
     cfg = work / "cameras" / f"{spec['id']}.json"
     cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text(json.dumps({"camera_id": spec["id"], "lanes": spec.get("lanes") or [],
+    cfg.write_text(json.dumps({"camera_id": spec["id"], "lanes": spec.get("lanes") or [], "zones": spec.get("zones") or {},
                                "note": "written by the camera manager from the server's settings"}, indent=1))
     cmd = [sys.executable, "-m", "pipeline.live", "--camera", str(cfg), "--per-second", str(per_second),
            "--spool", str(work / "spool" / spec["id"])]

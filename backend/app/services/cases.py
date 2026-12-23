@@ -131,8 +131,8 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes,
         case = Case(number=await _next_number(db, Case, "HS"), violation=d.violation, camera_id=d.camera_id,
                     jurisdiction_path=camera.jurisdiction_path,
                     observed_at=d.observed_at, confidence=d.confidence, confidence_band=band(d.confidence),
-                    # A helmet candidate waits for the AI second look before any officer sees it.
-                    status="ai_pending" if d.violation == "no_helmet" and (d.extra or {}).get("candidate")
+                    # A candidate (helmet, seatbelt) waits for the AI second look before any officer sees it.
+                    status="ai_pending" if (d.extra or {}).get("candidate")
                     else "needs_plate")
         if camera.kind in location.MOBILE:
             from app.services import fleet
@@ -295,6 +295,19 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
     record = {**(lk.vehicle or {}), **(crypto.decrypt_json(lk.owner_encrypted) if lk.owner_encrypted else {})}
     where = location.of_case(case)
     map_png, map_note = await challan_map.for_case(db, where)
+    frame, boxes, caption, more = evidence_store.read(best.frame), best.boxes, "", []
+    if case.violation == "red_light":
+        # Two frames make the case: before the stop line with the signal red, and past it.
+        by = {(d.extra or {}).get("frame"): d for d in sorted(case.detections, key=lambda x: x.frame_index or 0)}
+        b, a = by.get("before the stop line"), by.get("past the stop line")
+        if b and a:
+            red = (b.extra or {}).get("red_for_s")
+            frame, boxes = evidence_store.read(b.frame), b.boxes
+            caption = f"1. Before the stop line, signal red{f' for {red} s' if red else ''}."
+            more = [(evidence_store.read(a.frame), a.boxes, "2. Past the stop line, signal still red.")]
+    elif case.violation == "no_parking":
+        mins = (best.extra or {}).get("stood_minutes")
+        caption = f"Standing in the marked no-parking zone for {mins} minutes." if mins else ""
     pdf = challan_pdf.render(
         map_png=map_png, map_note=map_note, when=frame_clock.of_case(case),
         number=number, case_number=case.number, offence=offence, plate=case.plate or "", record=record,
@@ -306,7 +319,7 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
         where=where,
         observed_at=case.observed_at,
         officer={"full_name": officer.full_name, "designation": officer.designation, "badge_no": officer.badge_no},
-        decided_at=dec.decided_at, frame=evidence_store.read(best.frame), boxes=best.boxes,
+        decided_at=dec.decided_at, frame=frame, boxes=boxes, frame_caption=caption, more_frames=more,
         evidence_hashes=dec.evidence_hashes, demo=demo,
     )
     ev = await evidence_store.store(db, pdf, kind="challan_pdf", mime="application/pdf")

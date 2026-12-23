@@ -51,6 +51,9 @@ class Camera(Base):
     lanes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     lanes_by_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     lanes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: Junction markings, as fractions of the picture: stop line and the way traffic
+    #: crosses it, the signal lamp's box, no-parking zones and their time limit.
+    zones: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     #: The latest still (faces blurred), drawn on to set the lanes: from the camera software or uploaded.
     snapshot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     snapshot_source: Mapped[str | None] = mapped_column(String(12), nullable=True)  # camera · upload

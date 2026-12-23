@@ -19,7 +19,7 @@ from app.models import Camera, PatrolSite, Shift, Vehicle
 from app.services import patrol
 
 IST = timedelta(hours=5, minutes=30)
-VIOLATIONS = ("no_helmet", "triple_riding", "wrong_side", "other")
+VIOLATIONS = ("no_helmet", "triple_riding", "wrong_side", "red_light", "no_seatbelt", "phone_use", "no_parking", "other")
 
 
 def _ist_day(at: datetime) -> date:

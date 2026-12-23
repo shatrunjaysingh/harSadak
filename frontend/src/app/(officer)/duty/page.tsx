@@ -11,6 +11,10 @@ const MARKS: [string, string, string][] = [
   ["no_helmet", "No helmet", "हेलमेट नहीं"],
   ["triple_riding", "Triple riding", "तीन सवारी"],
   ["wrong_side", "Wrong side", "गलत दिशा"],
+  ["red_light", "Red light", "लाल बत्ती"],
+  ["no_seatbelt", "No seatbelt", "सीट बेल्ट नहीं"],
+  ["phone_use", "Phone", "मोबाइल"],
+  ["no_parking", "No parking", "नो पार्किंग"],
   ["other", "Other", "अन्य"],
 ];
 

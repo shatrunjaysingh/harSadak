@@ -2,6 +2,7 @@
 
 import { CheckCircle2, CircleAlert, Copy, Crosshair, FileUp, KeyRound, Plus, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { JunctionEditor } from "@/components/JunctionEditor";
 import { LaneEditor } from "@/components/LaneEditor";
 import { useOfficer } from "@/components/OfficerShell";
 import { ROLE_NAME, VIOLATION_LABEL, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type CitizenChallanRules, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
@@ -665,6 +666,7 @@ export function CamerasTab() {
   const { data, error, load } = useLoad(fn);
   const [surveying, setSurveying] = useState<CameraRow | null>(null);
   const [drawing, setDrawing] = useState<CameraRow | null>(null);
+  const [junction, setJunction] = useState<CameraRow | null>(null);
   const [adding, setAdding] = useState(false);
   const zones = areas.filter((a) => a.level === "zone");
   const writer = can(officer, "camera:write");
@@ -681,11 +683,12 @@ export function CamerasTab() {
       {adding && <NewCamera zones={zones} onDone={() => { setAdding(false); load(); }} />}
       {surveying && <Survey cam={surveying} onDone={() => { setSurveying(null); load(); }} />}
       {drawing && <LaneEditor cam={drawing} onClose={() => setDrawing(null)} onSaved={load} />}
+      {junction && <JunctionEditor cam={junction} onClose={() => setJunction(null)} onSaved={load} />}
       {error && <p className="mt-3 text-danger">{error}</p>}
       <div className="card mt-4 overflow-hidden p-0">
         <table className="w-full text-sm2">
           <thead><tr className="text-left text-xs2 text-muted" style={{ borderBottom: "1px solid var(--border)" }}>
-            {["Camera", "Kind", "Area", "Position", "Surveyed", "Rule 167A", "Lanes", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
+            {["Camera", "Kind", "Area", "Position", "Surveyed", "Rule 167A", "Lanes", "Junction", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}
           </tr></thead>
           <tbody>
             {data?.map((c) => (
@@ -708,8 +711,12 @@ export function CamerasTab() {
                   {c.mobile ? <span className="text-muted">From the vehicle&apos;s movement</span>
                     : c.lanes?.length ? `${c.lanes.length} drawn` : <span className="badge-warning">None: no wrong-side checks</span>}
                 </td>
+                <td className="px-4 py-2.5 text-xs2">
+                  {c.mobile ? <span className="text-muted">—</span> : junctionText(c)}
+                </td>
                 <td className="whitespace-nowrap px-4 py-2.5 text-right">
                   {writer && !c.mobile && <button className="btn-secondary mr-1" onClick={() => setDrawing(c)}>Lanes</button>}
+                  {writer && !c.mobile && <button className="btn-secondary mr-1" onClick={() => setJunction(c)}>Junction</button>}
                   {writer && !c.mobile && <button className="btn-secondary" onClick={() => setSurveying(c)}>{c.surveyed_at ? "Re-survey" : "Survey"}</button>}
                 </td>
               </tr>
@@ -719,6 +726,12 @@ export function CamerasTab() {
       </div>
     </div>
   );
+}
+
+function junctionText(c: CameraRow): React.ReactNode {
+  const z = c.zones ?? {};
+  const parts = [z.stop_line && "stop line + signal", z.no_parking?.length && `${z.no_parking.length} no-parking (${z.no_parking_minutes} min)`].filter(Boolean);
+  return parts.length ? parts.join(", ") : <span className="text-muted">Not marked</span>;
 }
 
 function Survey({ cam, onDone }: { cam: CameraRow; onDone: () => void }) {

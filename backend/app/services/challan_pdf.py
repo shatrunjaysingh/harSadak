@@ -143,7 +143,8 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
            record_source: str, camera: dict[str, Any], observed_at: datetime, officer: dict[str, str],
            decided_at: datetime, frame: bytes, boxes: list[dict[str, Any]], evidence_hashes: list[str],
            demo: bool, where: dict[str, Any], map_png: bytes | None = None, map_note: str = "",
-           when: dict[str, Any] | None = None) -> bytes:
+           when: dict[str, Any] | None = None, more_frames: list[tuple[bytes, list[dict[str, Any]], str]] | None = None,
+           frame_caption: str = "") -> bytes:
     from app.services import frame_clock, location
 
     coords = location.text(where)
@@ -206,6 +207,13 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d._need(85 * mm + 30)  # keep the heading with its picture
     d.heading("Evidence")
     d.image(frame, boxes, 85 * mm)
+    if frame_caption:
+        d.line(frame_caption, 8, bold=True)
+    for jpeg, bxs, caption in more_frames or []:
+        d._need(85 * mm + 20)
+        d.gap(4)
+        d.image(jpeg, bxs, 85 * mm)
+        d.line(caption, 8, bold=True)
     d.line("Faces are blurred." + ("" if camera.get("kind") == "citizen" else " Boxes show what the system detected."), 8)
     d.line("SHA-256 of the evidence files the officer reviewed:", 8, bold=True)
     for h in evidence_hashes:

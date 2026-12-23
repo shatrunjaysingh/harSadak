@@ -7,8 +7,9 @@ What it may do, fixed here:
 * Advise. The officer sees what the model saw (riders, helmets, the plate it read)
   next to the evidence. A plate it reads is a suggestion the officer must accept,
   and it is then checked against VAHAN like any other.
-* Clear a helmet *candidate*. The camera software sends every two-wheeler it is
-  unsure about; a candidate the model clearly says is fine is closed as
+* Clear a *candidate*. The camera software sends every two-wheeler it is unsure
+  about (helmet) and cars facing it (seatbelt, phone in hand: nothing local can see
+  into a cabin); a candidate the model clearly says is fine is closed as
   "ai_cleared" and never reaches an officer. Nobody is fined or warned by that,
   and cleared cases stay listed for spot checks.
 * Never approve, fine or warn. Only an officer does, in cases.decide.
@@ -62,6 +63,12 @@ TYPE = {
          "description": "How many of them have no helmet on the head. Empty if heads are not visible."},
         {"key": "wrong_side", "label": "Going the wrong way", "type": "bool",
          "description": "Only if the road markings or other traffic clearly show it moves against the traffic."},
+        {"key": "driver_seatbelt", "label": "Driver wearing a seatbelt", "type": "bool",
+         "description": "Car, truck or bus seen from the front: is the belt across the driver's chest clearly visible? "
+                        "Empty if the windscreen does not show it clearly (glare, tint, angle)."},
+        {"key": "phone_in_hand", "label": "Driver holding a phone", "type": "bool",
+         "description": "Is the driver (or rider) clearly holding a phone to the ear or looking at one in the hand? "
+                        "Empty if unclear."},
         {"key": "plate", "label": "Registration number", "type": "text",
          "description": "The number plate exactly as visible, e.g. JH05AB1234. Empty if any character is unclear."},
         {"key": "note", "label": "What is visible", "type": "text",
@@ -147,6 +154,8 @@ def parse(read: dict[str, Any]) -> dict[str, Any] | None:
         "riders": num("riders"),
         "riders_without_helmet": num("riders_without_helmet"),
         "wrong_side": flag("wrong_side"),
+        "driver_seatbelt": flag("driver_seatbelt"),
+        "phone_in_hand": flag("phone_in_hand"),
         "plate": plate if readable else "",
         "plate_readable": readable,
         "note": (get("note", 0) or "")[:200],
@@ -161,6 +170,15 @@ def outcome(violation: str, a: dict[str, Any]) -> str:
         return "yes" if a["riders"] >= 3 else "no"
     if violation == "wrong_side" and a["wrong_side"] is not None:
         return "yes" if a["wrong_side"] else "no"
+    if violation == "no_seatbelt":
+        if a.get("driver_seatbelt") is False:
+            return "yes"
+        if a.get("phone_in_hand"):
+            return "phone"  # belted, but on the phone: the case becomes phone use
+        if a.get("driver_seatbelt") is True and a.get("phone_in_hand") is False:
+            return "no"
+    if violation == "phone_use" and a.get("phone_in_hand") is not None:
+        return "yes" if a["phone_in_hand"] else "no"
     return "unsure"
 
 
@@ -201,13 +219,20 @@ async def check(db: AsyncSession, case_id: uuid.UUID, *, client: indicus_client.
         log.warning("AI image check failed for %s: %s", case.number, type(e).__name__)
         record["error"] = type(e).__name__
 
+    if record.get("outcome") == "phone" and case.violation == "no_seatbelt":
+        # The second look saw a phone, not a missing belt: an officer judges it as phone use.
+        record["outcome"], record["changed_from"] = "yes", "no_seatbelt"
+        case.violation = "phone_use"
+        for d in case.detections:
+            d.violation = "phone_use"
     case.ai_check = record
     if case.status == CANDIDATE:
         case.status = CLEARED if record.get("outcome") == "no" else "needs_plate"
     await audit.record(
         db, actor_type="service", actor_id="indicus", action="case.ai_checked", record_type="case",
         record_id=str(case.id),
-        detail={"case": case.number, "outcome": record.get("outcome", record["status"]), "status": case.status},
+        detail={"case": case.number, "outcome": record.get("outcome", record["status"]), "status": case.status,
+                "violation": case.violation, **({"changed_from": record["changed_from"]} if record.get("changed_from") else {})},
     )
     await db.commit()
     return case
