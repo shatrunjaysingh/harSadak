@@ -1,0 +1,19 @@
+[Unit]
+Description=Traffic enforcement web app (officers, citizens, owners)
+After=network-online.target traffic-api.service
+
+[Service]
+User=traffic
+Group=traffic
+WorkingDirectory=/opt/traffic/frontend/.next/standalone
+Environment=PORT=5174 HOSTNAME=127.0.0.1 API_URL=http://127.0.0.1:8010 NODE_ENV=production
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

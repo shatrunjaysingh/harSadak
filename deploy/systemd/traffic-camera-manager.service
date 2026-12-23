@@ -1,0 +1,24 @@
+[Unit]
+Description=Camera manager: records and checks every switched-on camera
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=traffic-cam
+Group=traffic-cam
+WorkingDirectory=/opt/traffic/vision
+EnvironmentFile=/etc/traffic/camera-manager.env
+ExecStart=/opt/traffic/vision/.venv/bin/python -m pipeline.manager --work /srv/traffic/cameras --depot /srv/traffic/depot --per-second 6
+Restart=always
+RestartSec=10
+# SIGTERM lets each recorder finish its piece and send its last heartbeat.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/traffic/cameras /srv/traffic/depot
+
+[Install]
+WantedBy=multi-user.target

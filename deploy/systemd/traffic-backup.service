@@ -1,0 +1,9 @@
+[Unit]
+Description=Encrypted backup of the database and evidence
+
+[Service]
+Type=oneshot
+User=traffic
+EnvironmentFile=/etc/traffic/api.env
+Environment=BACKUP_DIR=/backup/traffic BACKUP_KEY_FILE=/etc/traffic/backup.key KEEP=14
+ExecStart=/opt/traffic/deploy/backup.sh
