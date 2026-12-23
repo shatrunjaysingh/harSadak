@@ -4,6 +4,7 @@ and again every 24 hours while it lasts.
 
     disk       free space where the evidence is kept
     backup     the nightly encrypted backup finished in the last 26 hours
+    restore    the monthly restore drill (deploy/restore-drill.sh) passed in the last 35 days
     sending    messages to people are going out (not stuck, not failing)
     nic_files  NIC hand-over files are uploaded, and NIC's numbers come back
     payments   NIC's payment report is recorded at least monthly
@@ -35,7 +36,7 @@ KEY = "server_health"
 EVERY_S = 300
 REPEAT = timedelta(hours=24)
 LABELS = {
-    "disk": "Disk space", "backup": "Backup", "sending": "Messages to people", "nic_files": "NIC hand-over files",
+    "disk": "Disk space", "backup": "Backup", "restore": "Restore drill", "sending": "Messages to people", "nic_files": "NIC hand-over files",
     "payments": "NIC payment report", "manager": "Camera manager", "audit": "Audit log",
 }
 
@@ -76,6 +77,16 @@ async def checks(db: AsyncSession, now: datetime, state: dict[str, Any]) -> dict
             out["backup"] = (now - at <= timedelta(hours=26), f"last finished {_age(at, now)}")
         except (OSError, ValueError, KeyError):
             out["backup"] = (False, "no backup has finished yet")
+        # A backup nobody has restored is a hope, not a backup.
+        try:
+            d = json.loads((settings.backup_dir / "last-drill.json").read_text())
+            at = datetime.fromisoformat(d["at"])
+            if not d.get("ok"):
+                out["restore"] = (False, f"the last drill failed ({_age(at, now)}): run deploy/restore-drill.sh by hand to see why")
+            else:
+                out["restore"] = (now - at <= timedelta(days=35), f"last passed {_age(at, now)}")
+        except (OSError, ValueError, KeyError):
+            out["restore"] = (False, "no restore drill has passed yet")
 
     # sending
     stuck = (await db.execute(select(func.count()).select_from(OutboxMessage).where(

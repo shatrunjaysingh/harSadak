@@ -44,6 +44,9 @@ if ! su postgres -c "psql -Atc \"select 1 from pg_roles where rolname='traffic'\
 else
   DBPASS=""
 fi
+# An empty scratch database for the monthly restore drill (deploy/restore-drill.sh).
+su postgres -c "psql -Atc \"select 1 from pg_database where datname='traffic_drill'\"" | grep -q 1 \
+  || su postgres -c "createdb -O traffic traffic_drill"
 
 echo "== secrets (kept if already there)"
 if [ ! -f "$ETC/api.env" ]; then
@@ -92,7 +95,7 @@ chmod -R a+rX "$APP"
 echo "== services"
 install -m 644 "$APP"/deploy/systemd/*.service "$APP"/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now traffic-api.service traffic-web.service traffic-backup.timer
+systemctl enable --now traffic-api.service traffic-web.service traffic-backup.timer traffic-restore-drill.timer
 # The camera manager only where cameras are reached (the control room or the depot).
 systemctl enable traffic-camera-manager.service
 systemctl restart traffic-api.service traffic-web.service
@@ -104,6 +107,6 @@ echo " 2. Put TLS in front (deploy/nginx.conf), and open only 443 to the outside
 echo " 3. On the camera server: systemctl start traffic-camera-manager"
 echo " 4. Hide other users' processes (the camera stream password is on ffmpeg's command line):"
 echo "    add 'proc /proc proc defaults,hidepid=2 0 0' to /etc/fstab and run: mount -o remount /proc"
-echo " 5. Copy $ETC/backup.key off this machine. Practise a restore (deploy/restore.sh) every month."
+echo " 5. Copy $ETC/backup.key off this machine. A restore drill runs on the 1st of each month (deploy/restore-drill.sh); Administration shows if it fails."
 echo " 6. Create the first state administrator (asks for the password twice):"
 echo "    cd $APP/backend && sudo -u traffic sh -c 'set -a; . /etc/traffic/api.env; .venv/bin/python -m scripts.first_admin --help'"

@@ -43,7 +43,19 @@ anything that is not empty, checks the checksums first, and ends by telling you 
 run the audit-chain check. Tested: a full restore of the development data gave the
 same row counts, the same 39 evidence files, and an intact audit chain.
 
-**Practise a restore every month** into a spare database. A backup never restored is a hope.
+**The restore drill** (`deploy/restore-drill.sh`, run by `traffic-restore-drill.timer`
+on the 1st of each month at 04:00) does the practice for you. It restores the newest
+backup into the scratch database `traffic_drill` and a scratch folder, then checks:
+- the audit chain is unbroken;
+- every evidence file is present and matches its SHA-256;
+- the restored history matches the live one up to the backup.
+
+It then wipes the copy, pass or fail. The result goes to `/backup/traffic/last-drill.json`,
+and server health alerts the state administrators if a drill failed or none passed in
+35 days. Run it by hand after any change to the server:
+`sudo -u traffic env $(cat /etc/traffic/api.env | xargs) BACKUP_DIR=/backup/traffic BACKUP_KEY_FILE=/etc/traffic/backup.key /opt/traffic/deploy/restore-drill.sh`.
+Tested on the development data, 23 Dec 2026: 225 audit entries intact, 39 of 39
+evidence files matching, history identical to live, done in 2 seconds.
 
 ## Server alerts and retention
 

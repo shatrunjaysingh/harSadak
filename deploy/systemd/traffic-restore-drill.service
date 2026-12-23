@@ -1,0 +1,10 @@
+[Unit]
+Description=Monthly restore drill: restore the newest backup into a scratch copy, check it, wipe it
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=traffic
+EnvironmentFile=/etc/traffic/api.env
+Environment=BACKUP_DIR=/backup/traffic BACKUP_KEY_FILE=/etc/traffic/backup.key APP=/opt/traffic TMPDIR=/backup/traffic
+ExecStart=/opt/traffic/deploy/restore-drill.sh
