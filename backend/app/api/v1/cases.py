@@ -15,7 +15,7 @@ from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
 from app.models import AuditEntry, Case, CitizenReport
-from app.services import cases, challan_map, frame_clock, location
+from app.services import cases, challan_map, frame_clock, location, plate_reading
 
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(require(Permission.CASE_READ))])
 
@@ -75,6 +75,8 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
              "extra": d.extra, "location": d.location}
             for d in c.detections
         ],
+        # The camera's read: hidden while its camera is still being measured, until the officer has typed.
+        "plate_read": plate_reading.shown(c), "plate_source": c.plate_source,
         # The vehicle only. Owner name, address and phone are never sent to the browser.
         "lookup": None if lk is None else {"plate": lk.plate, "found": lk.found, "vehicle": lk.vehicle,
                                            "source": lk.source, "looked_up_at": lk.looked_up_at.isoformat()},

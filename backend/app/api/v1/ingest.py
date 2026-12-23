@@ -28,8 +28,10 @@ class DetectionMeta(BaseModel):
     model_versions: dict[str, str]
     source_video: str | None = None
     frame_index: int | None = None
-    plate: str | None = None
-    plate_confidence: float | None = None
+    plate: str | None = Field(None, max_length=16)
+    plate_confidence: float | None = Field(None, ge=0, le=1)
+    plate_reads: int | None = Field(None, ge=1, le=100)
+    plate_raw: str | None = Field(None, max_length=24)
     extra: dict[str, Any] = {}
     #: Mobile devices: the GPS for this frame {lat, lon, accuracy_m, at, speed_kmh, heading_deg}.
     gps: dict[str, Any] | None = None
@@ -151,6 +153,7 @@ async def ingest_detection(
     meta: Annotated[str, Form()],
     frame: Annotated[UploadFile, File()],
     _: Annotated[str, Depends(ingest_service)],
+    plate_crop: Annotated[UploadFile | None, File()] = None,
 ) -> dict[str, Any]:
     try:
         m = DetectionMeta.model_validate_json(meta)
@@ -161,7 +164,12 @@ async def ingest_detection(
     data = await frame.read()
     if len(data) > MAX_FRAME:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The frame is larger than 15 MB.")
-    case, created = await cases.ingest(db, cases.DetectionIn(**m.model_dump()), data)
+    crop = None
+    if plate_crop is not None:
+        crop = await plate_crop.read()
+        if plate_crop.content_type != "image/jpeg" or len(crop) > 300_000:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The plate crop must be a JPEG under 300 KB.")
+    case, created = await cases.ingest(db, cases.DetectionIn(**m.model_dump()), data, crop)
     if created:
         # After the response: a slow model never holds up the camera software.
         background.add_task(image_check.check_in_background, case.id)

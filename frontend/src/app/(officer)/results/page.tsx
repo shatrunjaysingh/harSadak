@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type MarksScore, type Results } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type MarksScore, type PlateScores, type Results } from "@/lib/api";
 
 function Bars({ title, data, labels }: { title: string; data: Record<string, number>; labels?: Record<string, string> }) {
   const max = Math.max(1, ...Object.values(data));
@@ -105,6 +105,30 @@ function AccuracyCard({ a }: { a: Accuracy | null }) {
   );
 }
 
+/** Plate reading camera by camera: hidden and measured until proven. */
+function PlatesCard({ p }: { p: PlateScores | null }) {
+  if (!p || p.cameras.length === 0) return null;
+  return (
+    <div className="card mt-6 p-4">
+      <div className="label">Plate reading, camera by camera</div>
+      <p className="text-sm2 text-muted">
+        A camera&apos;s reads stay hidden while officers type plates themselves. Once {p.trust_after} checks are at least
+        {" "}{Math.round(p.trust_share * 100)}% right, its confident reads are filled in; {Math.round(p.blind_share * 100)}% stay hidden, and
+        every read an officer corrects counts as wrong, so a camera that gets worse goes back to hidden by itself.
+      </p>
+      <table className="mt-3 w-full text-sm2">
+        <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">Camera</th><th>Reads</th><th>Checked</th><th>Right</th><th>State</th></tr></thead>
+        <tbody>{p.cameras.map((c) => (
+          <tr key={c.camera_id} style={{ borderTop: "1px solid var(--border)" }}>
+            <td className="mono py-1.5">{c.camera_id}</td><td className="tabular-nums">{c.reads}</td><td className="tabular-nums">{c.checked}</td>
+            <td className="font-medium tabular-nums">{c.share == null ? "—" : share(c.share)}</td>
+            <td><span className={c.trusted ? "badge-success" : "badge"}>{c.trusted ? "Filled in" : c.needed > 0 ? `Measuring: ${c.needed} more checks` : "Hidden: below the line"}</span></td>
+          </tr>))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 /** What officers on duty marked, against what their vehicle's or body camera found. */
 function MarksCard({ m }: { m: MarksScore | null }) {
   if (!m) return null;
@@ -144,10 +168,12 @@ export default function ResultsPage() {
   const [impact, setImpact] = useState<Impact | null>(null);
   const [acc, setAcc] = useState<Accuracy | null>(null);
   const [marks, setMarks] = useState<MarksScore | null>(null);
+  const [plates, setPlates] = useState<PlateScores | null>(null);
   useEffect(() => {
     api.results(area || undefined).then(setR, () => setR(null));
     adminApi.accuracy(area || undefined).then(setAcc, () => setAcc(null));
     adminApi.marks(area || undefined).then(setMarks, () => setMarks(null));
+    adminApi.plates(area || undefined).then(setPlates, () => setPlates(null));
   }, [area]);
   useEffect(() => {
     adminApi.impact().then(setImpact, () => setImpact(null));
@@ -173,6 +199,7 @@ export default function ResultsPage() {
       )}
       <AccuracyCard a={acc} />
       <MarksCard m={marks} />
+      <PlatesCard p={plates} />
       <ImpactCard impact={impact} />
     </div>
   );

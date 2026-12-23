@@ -212,3 +212,33 @@ async def marks_against_cases(db: DbSession, officer: CurrentOfficer, area: str 
                               "caught_share": round(v["matched"] / v["marks"], 3) if v["marks"] else None}
                              for k, v in sorted(by_type.items())],
             "shifts": sorted(rows, key=lambda r: r["started_at"], reverse=True)[:50]}
+
+
+# --- plate reading, camera by camera ---------------------------------------------------
+
+@router.get("/results/plates", dependencies=[Depends(require(Permission.RESULTS_READ))])
+async def plate_scores(db: DbSession, officer: CurrentOfficer, area: str | None = None) -> dict[str, Any]:
+    """How often each camera's plate read matched what the officer typed without seeing it."""
+    from app.services import plate_reading
+
+    cams = (await db.execute(select(Camera).where(
+        scope.visible(Camera.jurisdiction_path, officer.jurisdiction_path, area)))).scalars().all()
+    rows = [await plate_reading.camera_score(db, c.id) for c in cams]
+    rows = [r for r in rows if r["reads"]]
+    return {"trust_after": plate_reading.TRUST_MIN, "trust_share": plate_reading.TRUST_SHARE,
+            "blind_share": plate_reading.BLIND_SHARE, "cameras": sorted(rows, key=lambda r: -r["checked"])}
+
+
+@router.get("/results/plate-dataset", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def plate_dataset(db: DbSession, officer: CurrentOfficer):
+    """Plate crops with officers' plates, to train a plate model on Indian plates. Audited."""
+    from fastapi import Response
+
+    from app.services import plate_reading
+
+    data, n = await plate_reading.dataset(db)
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="plates.dataset_downloaded",
+                       record_type="dataset", record_id="plates", detail={"crops": n, "officer": officer.full_name})
+    await db.commit()
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="plate-training-set.zip"', "Cache-Control": "no-store"})

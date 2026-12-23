@@ -342,6 +342,19 @@ function PlateCard({ c, editable, onDone }: { c: CaseDetail; editable: boolean; 
         </button>
       )}
       {error && <p className="mt-2 text-sm2 text-danger">{error}</p>}
+      {c.plate_source === "vision" && (
+        <p className="mt-2 text-xs2 text-muted">Filled in from the camera&apos;s read: this camera has proven itself. Compare it with the frame; if it is wrong, type the right one.</p>
+      )}
+      {c.plate_read && c.plate_source !== "vision" && (
+        <div className="mt-2 flex items-center gap-2 text-xs2 text-muted">
+          {c.plate_read.crop_evidence_id && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={`/api/v1/cases/${c.id}/plate-crop`} alt="The camera's crop of the plate" className="h-8 rounded" />
+          )}
+          <span>Camera read <span className="mono">{c.plate_read.text}</span>
+            {c.plate_read.match === true ? " — matched yours" : c.plate_read.match === false ? " — did not match yours" : ""}</span>
+        </div>
+      )}
       {c.lookup && (
         <div className="mt-3 rounded-md p-3 text-sm2" style={{ background: "var(--raised)", border: "1px solid var(--border)" }}>
           {c.lookup.found && v ? (

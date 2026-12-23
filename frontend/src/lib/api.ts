@@ -110,6 +110,8 @@ export type CaseLocation =
 
 /** A lane as fractions of the picture (0–1), and the way traffic may move in it. */
 export type Lane = { polygon: [number, number][]; direction: [number, number] };
+export type PlateScores = { trust_after: number; trust_share: number; blind_share: number;
+  cameras: { camera_id: string; reads: number; checked: number; right: number; share: number | null; trusted: boolean; needed: number }[] };
 type MarkCounts = { marks: number; matched: number; missed: number; camera_only: number };
 export type MarksScore = {
   days: number; match_seconds: number; total: MarkCounts; caught_share: number | null;
@@ -143,6 +145,9 @@ export type CameraRow = {
 export type CaseDetail = Omit<CaseSummary, "detections"> & {
   detections: Detection[];
   camera: { id: string; name: string; place: string; kind: string; device_approval_ref: string | null };
+  /** The camera's own plate read: null while its camera is measured and the officer has not typed. */
+  plate_read: null | { text: string; confidence: number; crop_evidence_id: string | null; officer?: string; match?: boolean; blind: boolean };
+  plate_source: "vision" | "officer" | "ai" | null;
   /** For a body camera or a patrol vehicle's camera: who was on duty with it. */
   recorded_on_duty?: { officer: string; designation: string; badge_no: string; vehicle_id: string | null;
     bodycam_id: string | null; started_at: string; ended_at: string | null } | null;
@@ -482,6 +487,7 @@ export const adminApi = {
     call<{ status: string }>(`/appeals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   impact: () => call<Impact>("/results/impact"),
   accuracy: (area?: string) => call<Accuracy>(`/results/accuracy${area ? `?area=${encodeURIComponent(area)}` : ""}`),
+  plates: (area?: string) => call<PlateScores>(`/results/plates${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   marks: (area?: string) => call<MarksScore>(`/results/marks${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   cameras: () => call<CameraRow[]>("/cameras"),
   cameraHealth: () => call<CameraHealth[]>("/cameras/health"),

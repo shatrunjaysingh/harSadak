@@ -95,12 +95,15 @@ class DetectionIn:
     frame_index: int | None = None
     plate: str | None = None
     plate_confidence: float | None = None
+    plate_reads: int | None = None
+    plate_raw: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     gps: dict[str, Any] | None = None
     clock: dict[str, Any] | None = None
 
 
-async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[Case, bool]:
+async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes,
+                 plate_crop: bytes | None = None) -> tuple[Case, bool]:
     """Store one detection from the vision service. Returns (case, created)."""
     if d.violation not in OFFENCES:
         raise CaseError(f"Unknown violation type: {d.violation}")
@@ -154,9 +157,15 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
         detail={"case": case.number, "violation": d.violation, "confidence": d.confidence,
                 "frame_sha256": frame.sha256, "models": d.model_versions},
     )
-    if (created and case.status != "ai_pending" and d.plate and (d.plate_confidence or 0) >= 0.9
-            and vehicle_registry.looks_valid(d.plate)):
-        await _check_plate(db, case, d.plate, source="vision", actor=("service", "vision"))
+    if d.plate and case.plate_read is None:
+        # Kept, measured against the officer, and filled in only for a camera that has proven itself.
+        from app.services import plate_reading
+
+        use = await plate_reading.record(db, case, text=d.plate, confidence=d.plate_confidence or 0,
+                                         reads=d.plate_reads or 1, raw=d.plate_raw,
+                                         model=(d.model_versions or {}).get("plates"), crop=plate_crop)
+        if use and case.status == "needs_plate":
+            await _check_plate(db, case, d.plate, source="vision", actor=("service", "vision"))
     await db.commit()
     return await get_case(db, case.id), created
 
@@ -187,6 +196,9 @@ async def set_plate(db: AsyncSession, case: Case, plate: str, officer: Officer) 
         raise CaseError("This case is already decided.")
     if not vehicle_registry.looks_valid(plate):
         raise CaseError("That does not look like an Indian registration number (for example JH01AB1234).")
+    from app.services import plate_reading
+
+    plate_reading.officer_checked(case, plate)
     lk = await _check_plate(db, case, plate, source="officer", actor=("officer", str(officer.id)))
     await db.commit()
     return lk

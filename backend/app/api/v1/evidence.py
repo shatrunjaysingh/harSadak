@@ -43,6 +43,19 @@ async def get_evidence(evidence_id: uuid.UUID, db: DbSession, officer: CurrentOf
     return await _send(db, row[0], officer, row[1])
 
 
+@router.get("/cases/{case_id}/plate-crop")
+async def plate_crop(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> Response:
+    """The camera's crop of the plate, once the review screen may show its read."""
+    from app.services import plate_reading
+
+    case = (await db.execute(select(Case).where(
+        Case.id == case_id, scope.visible(Case.jurisdiction_path, officer.jurisdiction_path)))).scalar_one_or_none()
+    shown = plate_reading.shown(case) if case else None
+    if not shown or not shown.get("crop_evidence_id"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")
+    return await _send(db, await db.get(EvidenceFile, uuid.UUID(shown["crop_evidence_id"])), officer, case)
+
+
 @router.get("/challans/{challan_id}/pdf")
 async def challan_pdf(challan_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> Response:
     row = (await db.execute(

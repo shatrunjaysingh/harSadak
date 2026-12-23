@@ -39,6 +39,9 @@ class Case(Base):
     confidence_band: Mapped[str] = mapped_column(String(8))  # high · medium · low
     plate: Mapped[str | None] = mapped_column(String(16), nullable=True)
     plate_source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # vision · officer · ai
+    #: The camera's own read {text, confidence, reads, raw, model, crop_evidence_id, blind,
+    #: officer, match}; measured against the officer's plate (services/plate_reading.py).
+    plate_read: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     #: The AI second look (services/image_check.py): advice for the officer, never a decision.
     ai_check: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -27,6 +27,7 @@ from .detector import Detector, TiledDetector
 from .faces import FaceBlur
 from .gps import GpsTrack
 from .helmet import HelmetClassifier
+from .plates import Reader
 from .rules import MOTOR, Lane, Rules
 from .tracker import Tracker
 
@@ -81,6 +82,7 @@ def main() -> None:
         return start + timedelta(seconds=frame_index / fps)
 
     detector, blur, helmet = Detector(), FaceBlur(), HelmetClassifier.load()
+    plates = Reader.load()  # None without the plate models: officers type plates
     track = GpsTrack.load(a.gps) if a.gps else None
     if track:
         print(f"GPS log: {len(track.fixes)} readings")
@@ -91,7 +93,8 @@ def main() -> None:
     budget: dict[int, int] = {}  # minute of video -> candidates sent, to cap the model calls
     versions = {"detector": detector.version(), "runtime": getattr(detector, "base", detector).backend,
                 "faces": "yunet-2023mar+head-fallback",
-                "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1"}
+                "helmet": helmet.version if helmet else ("ai-candidates" if a.helmet_candidates else "off"), "rules": "v1",
+                "plates": plates.version if plates else "off"}
 
     OUT.mkdir(exist_ok=True)
     stem = a.video.stem
@@ -119,7 +122,16 @@ def main() -> None:
                 if a.post:
                     stamp = ({"source": "camera_checked", **json.loads(a.clock_check)} if a.clock_check
                              else clock.stamp())
-                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix, stamp)
+                    plate, crop = None, None
+                    if plates and v.boxes:
+                        got, crop_img = plates(v.evidence, v.boxes[0]["box"])
+                        if got:
+                            plate = {"plate": got.text, "plate_confidence": got.confidence, "plate_reads": 1,
+                                     "plate_raw": got.raw}
+                            crop = cv2.imencode(".jpg", crop_img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()
+                            rec["plate"] = got.text
+                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix, stamp,
+                                              plate, crop)
                 violations.append(rec)
                 print(f"  {v.violation:14s} track {v.track_id:4d}  conf {v.confidence:.2f}  frame {v.frame_index}"
                       + (f"  -> case {rec['case']['case_number']}" if a.post else ""))
