@@ -2,7 +2,13 @@
 
 import {
   Bike,
+  BookOpen,
   Camera,
+  ChartColumn,
+  CircleParking,
+  DatabaseBackup,
+  Gift,
+  Languages,
   ClipboardCheck,
   Database,
   FileCheck,
@@ -12,7 +18,10 @@ import {
   MoveLeft,
   ScanSearch,
   ShieldCheck,
+  Shuffle,
   Smartphone,
+  TrafficCone,
+  Truck,
   UserCheck,
   Users,
   Video,
@@ -70,15 +79,53 @@ const CATCHES: Item[] = [
     points: ["Lane directions drawn once per camera", "Direction measured over the whole track", "Booked under Section 184"],
     icon: MoveLeft,
   },
+  {
+    name: "Red light and stop line",
+    tag: "Junctions",
+    tone: "r",
+    dot: "#ff5c7a",
+    tagline: "Crossing after the signal has been red for a moment, not caught by the change.",
+    points: ["The signal lamp read from the camera itself", "Two frames: before the line on red, and past it", "Stopping over the line counted separately"],
+    icon: TrafficCone,
+  },
+  {
+    name: "No parking",
+    tag: "Fixed cameras",
+    tone: "b",
+    dot: "#5ce1ff",
+    tagline: "Standing in a marked zone for longer than the limit.",
+    points: ["Zones drawn once per camera", "Minutes counted, not a single photo", "Booked under Sections 122 and 177A"],
+    icon: CircleParking,
+  },
+  {
+    name: "Seatbelt and phone",
+    tag: "Flagged for an officer",
+    tone: "g",
+    dot: "#35d39a",
+    tagline: "Cars coming towards the camera, close enough to see the driver.",
+    points: ["A second, AI look at the driver: advice only", "Only what it sees, or is unsure of, reaches an officer", "The officer decides from the frame"],
+    icon: Smartphone,
+  },
 ];
 
-const SOURCES = ["Fixed and Smart City CCTV", "Police-vehicle dashcams", "Body-worn cameras", "Bus cameras", "Drones (with state notification)", "Citizen reports: warnings only"];
+// Enforcement that moves: the answer to riders who behave only near fixed cameras.
+const MOVING = [
+  { icon: Shuffle, title: "A random patrol plan every day", text: "Patrol vehicles with cameras are posted by a daily random plan, so no stretch of road is predictably unwatched." },
+  { icon: Truck, title: "Crews on duty", text: "The crew starts a shift on a phone in the vehicle. Its GPS places every recording; crews mark what they see. Location only during the shift." },
+  { icon: Smartphone, title: "Citizens report", text: "Anyone can record a violation in the app: no sound, time and place checked, faces blurred. Warnings first; challans only if the state allows it." },
+  { icon: Gift, title: "Rewards, if the state chooses", text: "Off at first. The state can set a small reward, paid after a challan stands, with a monthly cap per person." },
+];
+
+const SOURCES = ["Fixed and Smart City CCTV", "Police-vehicle dashcams", "Body-worn cameras", "Bus cameras", "Drones (with state notification)", "Citizens' phones"];
 
 const TRUST = [
   { icon: MapPinned, title: "Each officer sees only their area", text: "State, district or zone, set when the account is made. Cases outside it do not appear, not even as “not allowed”." },
   { icon: Lock, title: "Personal data stays secret", text: "Owner names, addresses and phone numbers are encrypted, never shown to reviewers, never logged, never sent to an AI model." },
   { icon: FileCheck, title: "A record nobody can rewrite", text: "Every detection, view and decision is in a chained log. Change one entry and the check shows exactly where." },
   { icon: Database, title: "In the state’s data centre", text: "Runs on the state’s own servers. Evidence is stored under its own fingerprint and checked every time it is opened." },
+  { icon: DatabaseBackup, title: "Backups tested every month", text: "Nightly backups, restored into a scratch copy on the 1st of each month and checked. Administrators are alerted if a check fails." },
+  { icon: ChartColumn, title: "Results in public", text: "A public dashboard shows what the cameras found and what came of it, by month and district. No personal data." },
+  { icon: Languages, title: "Hindi or English", text: "Every officer screen works in Hindi or English, and the owner's notice on the challan is printed in Hindi and English." },
 ];
 
 const STEPS: [string, string][] = [
@@ -86,14 +133,14 @@ const STEPS: [string, string][] = [
   ["Check plate", "Matched to the VAHAN record: make and colour."],
   ["Officer", "Approves or rejects each case, by name."],
   ["e-Challan", "Issued through NIC, with the evidence."],
-  ["Notice", "SMS or WhatsApp, in the owner's language."],
+  ["Notice", "SMS or WhatsApp, and a printed notice in Hindi and English."],
   ["Pay or appeal", "Online, with the evidence shown."],
 ];
 
 const SAFEGUARDS: [string, string][] = [
   ["Officer approves every challan", "The system only prepares cases. An officer approves, by name."],
-  ["Right owner, every time", "Each plate is checked against VAHAN records."],
-  ["Warning period first", "60 days or more of warnings before any fine."],
+  ["Right owner, every time", "The officer types each plate, then checks make and colour against the registration record."],
+  ["Warning period first", "The state sets a warning period. Until it ends, cameras send warnings, not fines."],
   ["Plates only", "No face recognition. Faces and bystanders are blurred."],
   ["Data stays with the state", "State data centre, and a tamper-evident record of every action."],
   ["Results measured honestly", "Compared with control areas, using IRAD crash data."],
@@ -183,6 +230,7 @@ export function Landing() {
             <a href="#how">How it works</a>
             <a href="#protects">Safeguards</a>
             <a href="#catches">What it catches</a>
+            <a href="#moving">Every road</a>
             <a href="#trust">Data security</a>
           </nav>
           <div className="lp-actions">
@@ -201,14 +249,16 @@ export function Landing() {
                 Road rules on <b>every road</b>, not only at cameras
               </h1>
               <p className="lp-lead lp-rise lp-d2">
-                Riders follow the rules where they expect to be caught. This system finds helmetless riding,
-                triple riding and wrong-side driving on any camera the state runs, and puts every case in front of
-                an officer.
+                Riders follow the rules where they expect to be caught. This system finds helmetless and triple
+                riding, wrong-side driving, red-light jumping and illegal parking on fixed cameras, patrol vehicles
+                and citizens&rsquo; phones, and puts every case in front of an officer.
               </p>
               <div className="lp-pills lp-rise lp-d3">
                 <span><i />No helmet</span>
                 <span><i />Triple riding</span>
                 <span><i />Wrong side</span>
+                <span><i />Red light</span>
+                <span><i />No parking</span>
               </div>
               <div className="lp-hero-cta lp-rise lp-d3">
                 <SignIn large />
@@ -241,7 +291,7 @@ export function Landing() {
                 <div className="lp-list">
                   <Row icon={Video}>Fixed and Smart City cameras</Row>
                   <Row icon={Camera}>Police-vehicle and bus dashcams</Row>
-                  <Row icon={Smartphone} note="never a challan, only a warning">Citizen reports</Row>
+                  <Row icon={Smartphone} note="warnings; challans only if the state allows">Citizen reports</Row>
                 </div>
                 <p>Each device is registered with its CMVR Rule 167A approval.</p>
               </div>
@@ -310,8 +360,8 @@ export function Landing() {
               The violations that kill riders, <b>seen on every road</b>
             </h2>
             <p className="lp-sub">
-              Speeding stays with certified radar, as the law requires. These three are visible on video and
-              booked under the Motor Vehicles Act.
+              Speeding stays with certified radar, as the law requires. These are visible on video and booked
+              under the Motor Vehicles Act.
             </p>
             <div className="lp-grid">
               {CATCHES.map(({ name, tag, tone, dot, tagline, points, icon: Icon }) => (
@@ -336,6 +386,30 @@ export function Landing() {
               <span className="lp-lab" style={{ marginRight: 6 }}>Works with</span>
               {SOURCES.map((c) => (
                 <span key={c} className="lp-chip">{c}</span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section" id="moving">
+          <div className="lp-wrap">
+            <p className="lp-eyebrow">Enforcement that moves</p>
+            <h2 className="lp-h2">
+              Riders cannot tell <b>where the next camera is</b>
+            </h2>
+            <p className="lp-sub">
+              Fixed cameras teach people where to behave. Patrol vehicles on a random plan and citizens&rsquo;
+              reports put the same check on every road.
+            </p>
+            <div className="lp-tiles">
+              {MOVING.map(({ icon: Icon, title, text }) => (
+                <div key={title} className="lp-tile">
+                  <span className="lp-icon">
+                    <Icon size={18} />
+                  </span>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
               ))}
             </div>
           </div>
@@ -369,6 +443,10 @@ export function Landing() {
                 <p>Your account is set up by your department, for your area. Use the username and password you were given.</p>
               </div>
               <div className="lp-actions">
+                <Link href="/guide" className="lp-btn lp-btn-ghost lp-btn-lg">
+                  <BookOpen size={17} style={{ marginRight: 6, verticalAlign: "-3px" }} />
+                  Guides / मार्गदर्शिका
+                </Link>
                 <SignIn large />
               </div>
             </div>
@@ -386,6 +464,9 @@ export function Landing() {
           <nav>
             <Link href="/report">Report a violation</Link>
             <Link href="/challan">Pay or appeal a challan</Link>
+            <Link href="/dashboard">Public dashboard</Link>
+            <Link href="/guide">Guides</Link>
+            <Link href="/privacy">Privacy</Link>
             <Link href="/login">Sign in</Link>
           </nav>
         </div>
