@@ -143,6 +143,19 @@ export type CameraRow = {
   snapshot_source?: string | null;
 };
 
+export type Workload = {
+  zones: { area: string; waiting: Record<string, number>; waiting_total: number; oldest_waiting_hours: number | null;
+    decided_7d: number; median_hours_to_decide: number | null; reports_waiting: number; appeals_open: number;
+    oldest_appeal_hours: number | null }[];
+  officers?: { name: string; badge: string; area: string; decided_7d: number; decided_30d: number; approved: number;
+    rejected: number; median_hours_to_decide: number | null; cancelled_on_appeal_90d: number }[];
+};
+export type RepeatVehicle = {
+  plate: string; total: number; challans: number; warnings: number; unpaid: number; disqualifying: number;
+  by_offence: Record<string, number>; first: string; last: string;
+  cases: { id: string; number: string | null; offence: string; at: string }[];
+};
+
 export type Retention = {
   rules: Record<string, number>; minimum: Record<string, number>; default: Record<string, number>;
   due: Record<string, number>;
@@ -521,6 +534,10 @@ export const adminApi = {
   accuracy: (area?: string) => call<Accuracy>(`/results/accuracy${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   plates: (area?: string) => call<PlateScores>(`/results/plates${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   marks: (area?: string) => call<MarksScore>(`/results/marks${area ? `?area=${encodeURIComponent(area)}` : ""}`),
+  workload: (area?: string) => call<Workload>(`/results/workload${area ? `?area=${encodeURIComponent(area)}` : ""}`),
+  repeatOffenders: (days: number, atLeast: number, area?: string) =>
+    call<{ days: number; at_least: number; vehicles: RepeatVehicle[] }>(
+      `/results/repeat-offenders?days=${days}&at_least=${atLeast}${area ? `&area=${encodeURIComponent(area)}` : ""}`),
   cameras: () => call<CameraRow[]>("/cameras"),
   cameraHealth: () => call<CameraHealth[]>("/cameras/health"),
   sendGps: (id: string, fixes: GpsFix[]) =>

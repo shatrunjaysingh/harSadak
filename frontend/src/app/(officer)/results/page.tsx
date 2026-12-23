@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Fragment, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type MarksScore, type PlateScores, type Results } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, can, type Accuracy, type Impact, type MarksScore, type PlateScores, type RepeatVehicle, type Results, type Workload } from "@/lib/api";
 
 function Bars({ title, data, labels }: { title: string; data: Record<string, number>; labels?: Record<string, string> }) {
   const max = Math.max(1, ...Object.values(data));
@@ -162,9 +163,138 @@ function MarksCard({ m }: { m: MarksScore | null }) {
   );
 }
 
+const hrs = (h: number | null) => (h == null ? "—" : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
+
+function WorkloadCard({ w }: { w: Workload | null }) {
+  if (!w) return null;
+  return (
+    <div className="card mt-6 p-4">
+      <div className="label">The queue, by area</div>
+      {w.zones.length === 0 ? <p className="subtle">Nothing waiting and nothing decided in the last 30 days.</p> : (
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full text-sm2">
+            <thead><tr className="text-left text-xs2 text-muted">
+              {["Area", "Waiting", "Oldest waiting", "Decided (7 days)", "Time to decide (median)", "Citizen reports waiting", "Appeals open"].map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {w.zones.map((z) => (
+                <tr key={z.area} style={{ borderTop: "1px solid var(--border)" }}>
+                  <td className="mono py-1.5 pr-3">{z.area}</td>
+                  <td className="py-1.5 pr-3 tabular-nums" title={Object.entries(z.waiting).map(([k, v]) => `${STATUS_LABEL[k] ?? k}: ${v}`).join("\n")}>{z.waiting_total}{z.waiting.ai_pending ? <span className="text-muted"> (+{z.waiting.ai_pending} AI)</span> : null}</td>
+                  <td className="py-1.5 pr-3 tabular-nums" style={{ color: (z.oldest_waiting_hours ?? 0) > 72 ? "var(--danger)" : undefined }}>{hrs(z.oldest_waiting_hours)}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{z.decided_7d}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{hrs(z.median_hours_to_decide)}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{z.reports_waiting}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{z.appeals_open}{z.oldest_appeal_hours != null && <span className="text-muted"> (oldest {hrs(z.oldest_appeal_hours)})</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-2 text-xs2 text-muted">Oldest waiting turns red after 3 days. Time to decide: from the camera sending the case to the first officer decision, last 30 days.</p>
+      {w.officers && (
+        <>
+          <div className="label mt-5">Officers (last 30 days)</div>
+          {w.officers.length === 0 ? <p className="subtle">No decisions yet.</p> : (
+            <div className="overflow-x-auto">
+              <table className="mt-2 w-full text-sm2">
+                <thead><tr className="text-left text-xs2 text-muted">
+                  {["Officer", "Area", "Decided (7 / 30 days)", "Approved", "Rejected", "Time to decide", "Cancelled on appeal (90 days)"].map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {w.officers.map((o) => (
+                    <tr key={o.badge + o.name} style={{ borderTop: "1px solid var(--border)" }}>
+                      <td className="py-1.5 pr-3">{o.name} <span className="text-xs2 text-muted">{o.badge}</span></td>
+                      <td className="mono py-1.5 pr-3">{o.area}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{o.decided_7d} / {o.decided_30d}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{o.approved}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{o.rejected}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{hrs(o.median_hours_to_decide)}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{o.cancelled_on_appeal_90d}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-2 text-xs2 text-muted">For supervisors only. Approving everything fast is not good work: look at cancellations on appeal too.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RepeatCard({ area }: { area: string }) {
+  const [days, setDays] = useState(90);
+  const [atLeast, setAtLeast] = useState(3);
+  const [rows, setRows] = useState<RepeatVehicle[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  async function load() {
+    setErr(null);
+    try { setRows((await adminApi.repeatOffenders(days, atLeast, area || undefined)).vehicles); } catch (e) { setErr((e as Error).message); }
+  }
+  return (
+    <div className="card mt-6 p-4">
+      <div className="label">Repeat offenders</div>
+      <p className="text-sm2 text-muted">
+        Vehicles with several challans or warnings in your area. Vehicle numbers are personal data: opening this list is recorded
+        in the audit log. No helmet and triple riding carry licence disqualification; refer the driver to the licensing authority
+        yourself if you judge it right. Nothing is referred automatically.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-sm2">In the last
+          <select className="input mt-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {[30, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}
+          </select>
+        </label>
+        <label className="text-sm2">At least
+          <select className="input mt-1" value={atLeast} onChange={(e) => setAtLeast(Number(e.target.value))}>
+            {[2, 3, 5, 10].map((n) => <option key={n} value={n}>{n} times</option>)}
+          </select>
+        </label>
+        <button className="btn-primary" onClick={load}>{rows ? "Refresh" : "Show vehicles"}</button>
+      </div>
+      {err && <p className="mt-2 text-danger">{err}</p>}
+      {rows && (rows.length === 0 ? <p className="subtle mt-3">No vehicle reached that count.</p> : (
+        <table className="mt-3 w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted">
+            {["Vehicle", "Times", "Challans", "Warnings", "Unpaid", "Licence offences", "Last"].map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {rows.map((v) => (
+              <Fragment key={v.plate}>
+                <tr style={{ borderTop: "1px solid var(--border)" }} className="cursor-pointer" onClick={() => setOpen(open === v.plate ? null : v.plate)}>
+                  <td className="mono py-1.5 pr-3 font-medium">{v.plate}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{v.total}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{v.challans}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{v.warnings}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{v.unpaid}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{v.disqualifying ? <span className="badge-warning">{v.disqualifying}</span> : 0}</td>
+                  <td className="py-1.5 pr-3">{new Date(v.last).toLocaleDateString("en-IN")}</td>
+                </tr>
+                {open === v.plate && (
+                  <tr><td colSpan={7} className="pb-2 text-xs2">
+                    {Object.entries(v.by_offence).map(([k, n]) => `${VIOLATION_LABEL[k] ?? k}: ${n}`).join(" · ")}
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {v.cases.map((c) => <Link key={c.id} className="mono underline" href={`/cases/${c.id}`}>{c.number}</Link>)}
+                    </div>
+                  </td></tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </div>
+  );
+}
+
 export default function ResultsPage() {
-  const { area } = useOfficer();
+  const { area, officer } = useOfficer();
   const [r, setR] = useState<Results | null>(null);
+  const [work, setWork] = useState<Workload | null>(null);
   const [impact, setImpact] = useState<Impact | null>(null);
   const [acc, setAcc] = useState<Accuracy | null>(null);
   const [marks, setMarks] = useState<MarksScore | null>(null);
@@ -174,6 +304,7 @@ export default function ResultsPage() {
     adminApi.accuracy(area || undefined).then(setAcc, () => setAcc(null));
     adminApi.marks(area || undefined).then(setMarks, () => setMarks(null));
     adminApi.plates(area || undefined).then(setPlates, () => setPlates(null));
+    adminApi.workload(area || undefined).then(setWork, () => setWork(null));
   }, [area]);
   useEffect(() => {
     adminApi.impact().then(setImpact, () => setImpact(null));
@@ -197,6 +328,8 @@ export default function ResultsPage() {
           </div>
         </>
       )}
+      <WorkloadCard w={work} />
+      {can(officer, "case:decide") && <RepeatCard key={area} area={area} />}
       <AccuracyCard a={acc} />
       <MarksCard m={marks} />
       <PlatesCard p={plates} />

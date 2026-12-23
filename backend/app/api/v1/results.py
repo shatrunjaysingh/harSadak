@@ -242,3 +242,29 @@ async def plate_dataset(db: DbSession, officer: CurrentOfficer):
     await db.commit()
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="plate-training-set.zip"', "Cache-Control": "no-store"})
+
+
+@router.get("/results/repeat-offenders", dependencies=[Depends(require(Permission.CASE_DECIDE))])
+async def repeat_offenders(db: DbSession, officer: CurrentOfficer, days: int = 90, at_least: int = 3,
+                           area: str | None = None) -> dict[str, Any]:
+    """Vehicles with several challans or warnings, in your area. Plates are personal data:
+    only for officers who decide cases, and every look is audited."""
+    from app.services import supervision
+
+    days, at_least = max(7, min(days, 365)), max(2, min(at_least, 50))
+    rows = await supervision.repeat_offenders(db, officer, days=days, at_least=at_least, area=area)
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="repeat_offenders.viewed",
+                       record_type="officer", record_id=str(officer.id),
+                       detail={"days": days, "at_least": at_least, "area": area or officer.jurisdiction_path,
+                               "vehicles": len(rows), "officer": officer.full_name})
+    await db.commit()
+    return {"days": days, "at_least": at_least, "vehicles": rows}
+
+
+@router.get("/results/workload", dependencies=[Depends(require(Permission.RESULTS_READ))])
+async def workload(db: DbSession, officer: CurrentOfficer, area: str | None = None) -> dict[str, Any]:
+    """What is waiting and how fast it moves, by zone; per officer for supervisors."""
+    from app.core.rbac import can
+    from app.services import supervision
+
+    return await supervision.workload(db, officer, area=area, per_officer=can(officer.role, Permission.OFFICER_READ))
