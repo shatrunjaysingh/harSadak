@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { REPORT_STATUS, reportsApi, type Capture, type ReportDetail } from "@/lib/api";
+import { REPORT_STATUS, can, reportsApi, type Capture, type ReportDetail } from "@/lib/api";
 import { stamp, when } from "@/lib/format";
 import { useLang, useT } from "@/lib/i18n";
 
@@ -111,7 +111,9 @@ export default function ReportPage() {
   }
 
   if (!r) return <p className={error ? "text-danger" : "subtle"}>{error ?? t("Loading…")}</p>;
-  const open = r.status === "submitted" && officer.role !== "admin";
+  // The permission, not the role name: only reviewers and supervisors decide reports.
+  const mayDecide = can(officer, "report:decide");
+  const open = r.status === "submitted" && mayDecide;
   const v = r.vehicle;
 
   return (
@@ -187,6 +189,11 @@ export default function ReportPage() {
                 </select>
                 <button className="btn-secondary shrink-0" disabled={busy || !reason} onClick={() => act(() => reportsApi.decide(r.id, "not_actionable", reason))}>{t("Close")}</button>
               </div>
+            </div>
+          )}
+          {r.status === "submitted" && !mayDecide && (
+            <div className="card p-4 text-sm2 text-muted">
+              {t("Waiting for a reviewing officer. Your role can read reports but not decide them.")}
             </div>
           )}
           {error && <p className="text-sm2 text-danger" role="alert">{error}</p>}

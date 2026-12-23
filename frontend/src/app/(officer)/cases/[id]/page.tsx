@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { EvidenceFrame } from "@/components/EvidenceFrame";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, api, challanUrl, reportsApi, type CaseDetail } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, api, can, challanUrl, reportsApi, type CaseDetail } from "@/lib/api";
 import { BAND_BADGE, STATUS_BADGE, when } from "@/lib/format";
 import { useLang, useT } from "@/lib/i18n";
 
@@ -45,7 +45,9 @@ export default function CasePage() {
   if (error) return <p className="text-danger">{error}</p>;
   if (!c) return <p className="subtle">{t("Loading…")}</p>;
 
-  const canDecide = OPEN.has(c.status) && officer.role !== "admin";
+  // The permission, not the role name: administrators, state administrators, auditors and
+  // viewers read cases; only reviewers and supervisors decide them (the server enforces it).
+  const canDecide = OPEN.has(c.status) && can(officer, "case:decide");
 
   return (
     <div className="animate-fade max-w-6xl">

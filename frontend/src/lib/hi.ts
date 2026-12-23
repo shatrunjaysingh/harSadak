@@ -841,6 +841,7 @@ export const HI: Record<string, string> = {
   "Reset two-step sign-in (lost phone)": "दो-चरण लॉगिन रीसेट करें (फ़ोन खो गया)",
   "Restore drill": "रीस्टोर अभ्यास",
   "Challan notice fonts": "चालान सूचना के फ़ॉन्ट",
+  "Waiting for a reviewing officer. Your role can read reports but not decide them.": "समीक्षा अधिकारी की प्रतीक्षा है। आपकी भूमिका रिपोर्ट देख सकती है, पर उन पर निर्णय नहीं ले सकती।",
   "Reward claimed by reporter": "सूचनादाता ने पुरस्कार का दावा किया",
   "Reward payment list made": "पुरस्कार भुगतान सूची बनी",
   "Rewards": "पुरस्कार",
