@@ -106,7 +106,7 @@ function LoginForm() {
 
       <div className="flex flex-1 items-center justify-center p-8">
         <form onSubmit={submit} className="animate-rise w-full max-w-sm">
-          <div className="mb-6 flex justify-end"><LangSwitch className="text-muted" /></div>
+          <div className="mb-6 flex items-center justify-end gap-4 text-muted"><a href="/guide" className="text-xs2 underline">मार्गदर्शिका / Guide</a><LangSwitch className="text-muted" /></div>
           <div className="mb-8 lg:hidden">
             <Wordmark size={36} />
           </div>

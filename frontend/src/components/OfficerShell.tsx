@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, Truck, TriangleAlert } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Gavel, Inbox, KeyRound, ListChecks, LogOut, MapPinned, Navigation, Settings, Shuffle, Truck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -89,6 +89,7 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
               <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>{PRODUCT_NAME}</span></span>
             <span className="text-right text-xs2 text-muted">
               {officer.full_name} · {officer.badge_no}
+              <a href="/guide/field" target="_blank" rel="noopener" className="ml-3 underline">{t("Guide")}</a>
               <button onClick={() => signOut()} className="ml-3 underline">{t("Sign out")}</button>
               <LangSwitch className="ml-3 align-middle" />
             </span>
@@ -162,6 +163,9 @@ export function OfficerShell({ children }: { children: React.ReactNode }) {
             <Link href="/account" className="mt-3 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
               <KeyRound size={13} /> {t("Password")}
             </Link>
+            <a href={guideFor(officer.role)} target="_blank" rel="noopener" className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
+              <BookOpen size={13} /> {t("Guide")}
+            </a>
             <button onClick={() => signOut()} className="mt-1.5 flex items-center gap-1.5" style={{ color: "var(--sidebar-muted)" }}>
               <LogOut size={13} /> {t("Sign out")}
             </button>
@@ -238,4 +242,11 @@ function SilentAlert() {
       {silent.length === 1 ? tr("{name} has stopped reporting.", { name: silent[0] }) : tr("{n} cameras have stopped reporting.", { n: silent.length })} {tr("Open camera health.")}
     </Link>
   );
+}
+
+/** The printable guide for the officer's role (app/guide). */
+function guideFor(role: string): string {
+  if (role === "admin" || role === "state_admin") return "/guide/admin";
+  if (role === "field") return "/guide/field";
+  return "/guide/reviewer";
 }

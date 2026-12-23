@@ -1439,3 +1439,35 @@ html:lang(hi) .badge-info, html:lang(hi) .badge-accent, html:lang(hi) .badge-jad
 }
 html:lang(hi) .label { font-size: var(--text-xs); }
 html:lang(hi) .mono { font-family: var(--font-mono), ui-monospace, monospace; }
+
+/* ---- printable guides (app/guide) ---- */
+.guide h1 { font-size: 22px; font-weight: 700; line-height: 1.25; }
+.guide h1 .guide-en { font-size: 16px; font-weight: 500; }
+.guide-who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); font-weight: 600; }
+.guide-head { border-bottom: 2px solid var(--accent); padding-bottom: 10px; margin-bottom: 14px; }
+.guide-part { margin-top: 14px; break-inside: avoid; }
+.guide-part h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.guide-part ol { display: grid; gap: 7px; }
+.guide-step { display: flex; gap: 10px; font-size: 14px; line-height: 1.45; break-inside: avoid; }
+.guide-n { flex: none; display: inline-flex; height: 22px; width: 22px; align-items: center; justify-content: center; border-radius: 999px;
+  background: var(--accent); color: var(--accent-fg); font-size: 12px; font-weight: 700; margin-top: 1px; }
+.guide-en { color: var(--muted); font-size: 0.92em; }
+p.guide-en { margin-top: 1px; }
+.guide-ui { font-weight: 600; background: var(--accent-soft); border-radius: 4px; padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.guide-note { margin-top: 14px; border-left: 3px solid var(--warning); background: var(--warning-soft); padding: 8px 12px; border-radius: 6px; font-size: 13.5px; break-inside: avoid; }
+.guide-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+@media print {
+  @page { size: A4; margin: 12mm 13mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .guide { padding: 0 !important; min-height: 0 !important; }
+  .guide, .guide * { color-scheme: light; }
+  .guide-noprint { display: none !important; }
+  .guide h1 { font-size: 18px; }
+  .guide-step { font-size: 11pt; line-height: 1.35; }
+  .guide-part { margin-top: 9px; }
+  .guide-part ol { gap: 4px; }
+  .guide-en { color: #444 !important; }
+  .guide-ui { background: #eef2fa !important; color: #111 !important; }
+  .guide-n { background: #1c3f8f !important; color: #fff !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .guide-note { background: #fff7e6 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
