@@ -14,9 +14,9 @@ const nextConfig = {
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "no-referrer" },
-          // Location only for this site's own pages ("use my location" on the report page,
-          // worked out on the phone). Camera stays off: photos come through the file picker.
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+          // Camera and location only for this site's own pages: the in-app recorder (citizen
+          // reports) and "use my location". The microphone stays off: no sound is ever recorded.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
         ],
       },
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Service-Worker-Allowed", value: "/" }] },
