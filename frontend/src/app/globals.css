@@ -1219,6 +1219,11 @@ code, pre, .mono {
   --viz-grid: #e7e5df;
   --viz-axis: #c3c2b7;
   --viz-good-text: #006300;
+  /* Results screen: the reference categorical order (validated adjacent pairs, light
+     and dark), one colour per offence, kept to its offence whatever is filtered. */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --st-good: #0aac23; --st-warn: #fbb315; --st-serious: #f18a59; --st-critical: #dc3c3d;
 }
 :root:not([data-theme="light"]) {
   @media (prefers-color-scheme: dark) {
@@ -1228,6 +1233,8 @@ code, pre, .mono {
     --viz-grid: #26282b;
     --viz-axis: #383835;
     --viz-good-text: #0ca30c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   }
 }
 :root[data-theme="dark"] {
@@ -1237,6 +1244,8 @@ code, pre, .mono {
   --viz-grid: #26282b;
   --viz-axis: #383835;
   --viz-good-text: #0ca30c;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
 }
 .viz-tooltip {
   pointer-events: none;
@@ -1407,3 +1416,15 @@ input[type="date"].input:hover::-webkit-calendar-picker-indicator {
   opacity: 0;
   pointer-events: none;
 }
+
+/* ---- Results screen ---- */
+.res-tile { position: relative; overflow: hidden; border: 1px solid var(--border); background: var(--surface); border-radius: 14px; padding: 16px; }
+.res-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--tone); }
+.res-tile .chip { display: inline-flex; height: 32px; width: 32px; align-items: center; justify-content: center; border-radius: 10px;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.res-head { display: flex; align-items: center; gap: 10px; }
+.res-head .chip { display: inline-flex; height: 28px; width: 28px; flex: none; align-items: center; justify-content: center; border-radius: 8px;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.res-card { border-left: 3px solid var(--tone); }
+.res-pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-weight: 600;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 13%, transparent); }
