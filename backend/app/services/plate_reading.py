@@ -100,7 +100,7 @@ async def dataset(db: AsyncSession, limit: int = 20000) -> tuple[bytes, int]:
             if not r.get("officer") or not r.get("crop_evidence_id"):
                 continue
             ev = await db.get(EvidenceFile, r["crop_evidence_id"])
-            if ev is None:
+            if ev is None or ev.erased_at is not None:  # removed under the retention rules
                 continue
             name = f"crops/{ev.sha256[:16]}.jpg"
             z.writestr(name, evidence_store.read(ev))

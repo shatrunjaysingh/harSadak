@@ -21,3 +21,40 @@ by eye on 40 crops: MH49BE5557 now read right once (never before), one wrong
 (MH49BEC5557, an extra letter), TS07EH9649 as before. Most top lines still fail: the
 reader was never trained on Indian two-line plates. Fine-tuning on officer-checked
 crops is still the fix.
+
+## Training our own reader (vision/training)
+
+The cameras' plate reads are hidden until officers have checked them, and every checked
+crop is kept with the plate the officer typed. Those crops are the training set: our
+cameras, our roads, Indian one-line and two-line plates.
+
+1. **Collect.** Administration downloads the set from `/api/v1/results/plate-dataset`
+   (audited). It needs a few thousand checked crops: `prepare` says when there are enough
+   (ENOUGH, 2000). Crops removed under the retention rules are left out.
+2. **Prepare:** `python -m training.prepare plate-training-set.zip data/`. Keeps only
+   plates that are valid as typed, one copy of each picture, and splits by vehicle so no
+   vehicle is on both sides.
+3. **Train:** `training/train.sh data/`. Fine-tunes the published reader
+   (`cct_s_v2_global`, MIT) with `fast-plate-ocr train --weights-path`, using
+   `training/india_plates.yaml`, which matches what the cameras feed the reader
+   (128 x 64 RGB, 10 characters). Needs `fast-plate-ocr[train]` and a Keras backend
+   (TensorFlow, JAX or PyTorch), plus the release's model config and weights in
+   `training/base/`, in a separate environment. The script downloads nothing. Not
+   checked yet: whether this Mac (Intel, macOS 15) has wheels for any backend. The
+   state's Linux server, or any machine the state controls with a GPU, is the place
+   to train anyway, because the crops show vehicle numbers.
+4. **Score and promote:** `python -m training.evaluate data/val.csv --candidate
+   runs/.../plate_reader_india.onnx --promote`. Replaces `plate_reader.onnx` only if
+   the candidate is right on at least 2 points more of the held-out crops, is not worse
+   on one-line or on two-line plates, and makes no more wrong-but-valid reads (the
+   dangerous kind: another vehicle's number). The old model is kept beside it.
+   A trained model may name its output or size its input differently: a
+   `plate_reader.json` beside the model gives `pipeline/plates.py` its settings.
+
+Promotion does not reset any camera's trust: the backend keeps measuring every camera's
+reads against officers, and a camera whose reads get worse goes back to hidden by itself.
+
+Not documented upstream, so checked on the first real run: the exact name of the
+released `.keras` weights file, and whether weights with a region head load into a
+model trained without regions (`plate_regions: null`). If they do not, set
+`plate_regions: ["India"]` and add a `plate_region` column of `India` to the CSVs.

@@ -1,0 +1,13 @@
+# fast-plate-ocr plate config for Indian plates. Matches what the cameras feed the reader
+# (pipeline/plates.py READER_INPUT): a 128 x 64 RGB crop, stretched, up to 10 characters.
+# Two-line plates are read whole and also cut in two by the pipeline, so both kinds belong
+# in the training set as they come.
+max_plate_slots: 10
+alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+pad_char: "_"
+img_height: 64
+img_width: 128
+keep_aspect_ratio: false
+interpolation: linear
+image_color_mode: rgb
+plate_regions: null

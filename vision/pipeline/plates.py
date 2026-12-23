@@ -16,6 +16,7 @@ models it reads nothing and officers type plates, as today.
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,9 +28,20 @@ MODELS = Path(__file__).resolve().parents[1] / "models"
 FINDER = MODELS / "plate_finder.onnx"
 READER = MODELS / "plate_reader.onnx"
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+#: How the reader model wants its input. A model we train ourselves (vision/training) sits
+#: with a plate_reader.json beside it saying the same from its plate config; the published
+#: model needs none.
+READER_INPUT = {"img_width": 128, "img_height": 64, "image_color_mode": "rgb", "max_plate_slots": 10,
+                "alphabet": ALPHABET, "pad_char": "_", "output": "plate"}
 
-STATES = set("AN AP AR AS BR CG CH DD DL DN GA GJ HP HR JH JK KA KL LA LD MH ML MN MP MZ NL OD OR PB PY RJ SK "
-             "TN TR TS UK UA UP WB".split())
+
+def reader_input(model: Path) -> dict:
+    side = model.with_suffix(".json")
+    return {**READER_INPUT, **(json.loads(side.read_text()) if side.exists() else {})}
+
+STATES = {"AN", "AP", "AR", "AS", "BR", "CG", "CH", "DD", "DL", "DN", "GA", "GJ", "HP", "HR", "JH", "JK",
+          "KA", "KL", "LA", "LD", "MH", "ML", "MN", "MP", "MZ", "NL", "OD", "OR", "PB", "PY", "RJ", "SK",
+          "TN", "TR", "TS", "UK", "UA", "UP", "WB"}
 AS_DIGIT = {"O": "0", "Q": "0", "D": "0", "U": "0", "I": "1", "L": "1", "J": "1", "Z": "2", "S": "5", "B": "8",
             "G": "6", "A": "4", "T": "7"}
 AS_LETTER = {v: k for k, v in {"O": "0", "I": "1", "Z": "2", "S": "5", "B": "8", "G": "6", "A": "4", "T": "7"}.items()}
@@ -148,10 +160,14 @@ def split_lines(crop: np.ndarray, min_ratio: float = 0.38) -> tuple[np.ndarray, 
 class Reader:
     """Plate finder + plate reader, both ONNX, run by OpenCV."""
 
-    def __init__(self, finder: Path = FINDER, reader: Path = READER):
-        self.finder = cv2.dnn.readNet(str(finder))
+    def __init__(self, finder: Path | None = FINDER, reader: Path = READER):
+        self.finder = cv2.dnn.readNet(str(finder)) if finder else None  # None: reading crops only
         self.reader = cv2.dnn.readNet(str(reader))
-        self.version = f"{finder.stem}+{reader.stem}"
+        self.input = reader_input(reader)
+        names = list(self.reader.getUnconnectedOutLayersNames())
+        # The published model names its output "plate"; an exported one may not.
+        self.output = self.input["output"] if self.input["output"] in names else names[0]
+        self.version = f"{finder.stem if finder else 'crops'}+{reader.stem}"
 
     @classmethod
     def load(cls) -> Reader | None:
@@ -165,6 +181,8 @@ class Reader:
 
     def find(self, vehicle: np.ndarray, size: int = 384) -> list[tuple[np.ndarray, float]]:
         """Plate crops in a vehicle image, best first."""
+        if self.finder is None:
+            raise RuntimeError("This reader was loaded for crops only, without the plate finder.")
         h, w = vehicle.shape[:2]
         scale = size / max(h, w)
         canvas = np.full((size, size, 3), 114, np.uint8)
@@ -189,12 +207,18 @@ class Reader:
         return sorted(crops, key=lambda c: -c[1])
 
     def _raw(self, crop: np.ndarray) -> tuple[str, float]:
-        img = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB), (128, 64), interpolation=cv2.INTER_LINEAR)
+        cfg = self.input
+        size = (cfg["img_width"], cfg["img_height"])
+        if cfg["image_color_mode"] == "grayscale":
+            img = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), size, interpolation=cv2.INTER_LINEAR)[..., None]
+        else:
+            img = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB), size, interpolation=cv2.INTER_LINEAR)
         self.reader.setInput(img[None].astype(np.uint8))
-        probs = np.asarray(self.reader.forward("plate")).reshape(10, len(ALPHABET))
+        slots, alphabet = cfg["max_plate_slots"], cfg["alphabet"]
+        probs = np.asarray(self.reader.forward(self.output)).reshape(slots, len(alphabet))
         idx = probs.argmax(1)
-        raw = "".join(ALPHABET[i] for i in idx).replace("_", "")
-        return raw, float(np.prod(probs.max(1)) ** (1 / 10))
+        raw = "".join(alphabet[i] for i in idx).replace(cfg["pad_char"], "")
+        return raw, float(np.prod(probs.max(1)) ** (1 / slots))
 
     def read_crop(self, crop: np.ndarray) -> Read | None:
         """The plate as one line and, if the crop is tall enough to hold two (a two-wheeler's

@@ -20,3 +20,8 @@ footage/
 evidence/
 .idea/
 vision/spool/
+
+# plate-reader training: personal data and downloaded weights stay out of git
+vision/training/base/
+vision/training/runs/
+vision/data/
