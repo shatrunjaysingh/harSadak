@@ -143,6 +143,11 @@ export type CameraRow = {
   snapshot_source?: string | null;
 };
 
+export type Retention = {
+  rules: Record<string, number>; minimum: Record<string, number>; default: Record<string, number>;
+  due: Record<string, number>;
+};
+
 /** A fixed camera's junction markings, as fractions of the picture (0–1). */
 export type Zones = {
   stop_line?: { line: [[number, number], [number, number]]; towards: [number, number] };
@@ -157,6 +162,7 @@ export type CaseDetail = Omit<CaseSummary, "detections"> & {
   /** The camera's own plate read: null while its camera is measured and the officer has not typed. */
   plate_read: null | { text: string; confidence: number; crop_evidence_id: string | null; officer?: string; match?: boolean; blind: boolean };
   plate_source: "vision" | "officer" | "ai" | null;
+  purged_at?: string | null;
   /** For a body camera or a patrol vehicle's camera: who was on duty with it. */
   recorded_on_duty?: { officer: string; designation: string; badge_no: string; vehicle_id: string | null;
     bodycam_id: string | null; started_at: string; ended_at: string | null } | null;
@@ -520,6 +526,11 @@ export const adminApi = {
   sendGps: (id: string, fixes: GpsFix[]) =>
     call<{ stored: number }>(`/cameras/${encodeURIComponent(id)}/gps`, { method: "POST", body: JSON.stringify({ fixes }) }),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
+  serverHealth: (run = false) =>
+    call<{ checks: { key: string; label: string; ok: boolean | null; detail: string; since?: string }[]; recipients: number }>(
+      `/settings/server-health${run ? "?run=true" : ""}`),
+  retention: () => call<Retention>("/settings/retention"),
+  setRetention: (r: Partial<Record<string, number>>) => call<Retention>("/settings/retention", { method: "PUT", body: JSON.stringify(r) }),
   publicDashboard: () => call<{ on: boolean; note: string }>("/settings/policies/public-dashboard"),
   setPublicDashboard: (on: boolean, note: string) =>
     call<{ on: boolean; note: string }>("/settings/policies/public-dashboard", { method: "PUT", body: JSON.stringify({ on, note }) }),

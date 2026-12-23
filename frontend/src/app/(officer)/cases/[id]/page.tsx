@@ -60,7 +60,11 @@ export default function CasePage() {
         <div className="space-y-4">
           {c.detections.map((d, i) => (
             <div key={d.id} className="card p-3">
-              <EvidenceFrame frameId={d.frame.id} boxes={d.boxes} />
+              {c.purged_at ? (
+                <div className="flex aspect-video items-center justify-center rounded bg-black/80 p-6 text-center text-sm2 text-white/80">
+                  Frame removed on {when(c.purged_at)} under the state&apos;s retention rules. Its fingerprint below is kept.
+                </div>
+              ) : <EvidenceFrame frameId={d.frame.id} boxes={d.boxes} />}
               <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs2 text-muted">
                 <span>Frame {i + 1} of {c.detections.length} · {Math.round(d.confidence * 100)}% · track {d.track_id}</span>
                 <span className="mono" title="SHA-256 of the stored frame">{d.frame.sha256.slice(0, 16)}…</span>

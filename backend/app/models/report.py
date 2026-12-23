@@ -51,6 +51,7 @@ class CitizenReport(Base):
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("officers.id"), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     frames: Mapped[list[ReportFrame]] = relationship(lazy="selectin", order_by="ReportFrame.position")
     decided_by: Mapped[Officer | None] = relationship(lazy="selectin")

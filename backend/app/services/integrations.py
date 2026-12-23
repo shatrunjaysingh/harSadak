@@ -92,11 +92,13 @@ CONNECTORS: dict[str, Connector] = {c.key: c for c in [
                Field("wa_cancelled", "WhatsApp template: challan cancelled", "Values in order: owner, vehicle, number"),
                Field("wa_report", "WhatsApp template: report update", "Values in order: reference, what happened"),
                Field("wa_alert", "WhatsApp template: camera alert", "Values in order: camera, place, since"),
+               Field("wa_system", "WhatsApp template: server alert", "Values in order: problem, what was found, since"),
                Field("dlt_warning", "DLT template ID: warning"),
                Field("dlt_challan", "DLT template ID: challan"),
                Field("dlt_cancelled", "DLT template ID: challan cancelled"),
                Field("dlt_report", "DLT template ID: report update"),
-               Field("dlt_alert", "DLT template ID: camera alert")),
+               Field("dlt_alert", "DLT template ID: camera alert"),
+               Field("dlt_system", "DLT template ID: server alert")),
               "Indicus API key that may send messages",
               "In Indicus: WhatsApp and SMS connected under Chat & Messaging (Connect → Channels), the WhatsApp "
               "templates approved by Meta, the SMS sender ID and templates registered on DLT in the department's "

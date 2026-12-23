@@ -58,6 +58,7 @@ SESSION_SECRET=$(openssl rand -hex 32)
 INGEST_TOKEN=${INGEST}
 COOKIE_SECURE=true
 EVIDENCE_DIR=${DATA}/evidence
+BACKUP_DIR=/backup/traffic
 SNAPSHOT_DIR=${DATA}/snapshots
 # The addresses people and Indicus reach this server at (https).
 PUBLIC_WEB_URL=https://CHANGE-ME.example.gov.in

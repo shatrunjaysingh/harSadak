@@ -19,3 +19,6 @@ class EvidenceFile(Base):
     size: Mapped[int] = mapped_column(Integer)
     path: Mapped[str] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    #: The file was deleted under the retention rules; the row and its hash stay, so the
+    #: audit log still says what existed.
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

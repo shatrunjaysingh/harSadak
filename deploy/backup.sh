@@ -34,7 +34,10 @@ tar -C "$(dirname "$EVIDENCE_DIR")" -cf - "$(basename "$EVIDENCE_DIR")" | enc > 
   || sha256sum db.dump.enc evidence.tar.enc > SHA256SUMS )
 
 # Keep the newest $KEEP backups.
-ls -1d "$BACKUP_DIR"/*/ 2>/dev/null | sort | awk -v keep="$KEEP" '{ a[NR] = $0 } END { for (i = 1; i <= NR - keep; i++) print a[i] }' \
+ls -1d "$BACKUP_DIR"/2*/ 2>/dev/null | sort | awk -v keep="$KEEP" '{ a[NR] = $0 } END { for (i = 1; i <= NR - keep; i++) print a[i] }' \
   | while read -r old; do rm -rf "$old"; done
 
+# For the server's health check: when the last backup finished (no secrets in it).
+printf '{"at": "%s", "folder": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" "$STAMP" > "$BACKUP_DIR/last-ok.json.part"
+mv "$BACKUP_DIR/last-ok.json.part" "$BACKUP_DIR/last-ok.json"
 echo "backup written: $OUT ($(du -sh "$OUT" | cut -f1))"

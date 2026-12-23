@@ -35,6 +35,8 @@ class Case(Base):
                                                         unique=True, index=True)
     #: needs_plate → ready_for_review → approved / rejected / more_evidence → challan_issued
     status: Mapped[str] = mapped_column(String(24), default="needs_plate", index=True)
+    #: Personal parts removed under the retention rules: counts stay, the person does not.
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     confidence: Mapped[float] = mapped_column(Float)
     confidence_band: Mapped[str] = mapped_column(String(8))  # high · medium · low
     plate: Mapped[str | None] = mapped_column(String(16), nullable=True)

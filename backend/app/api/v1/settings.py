@@ -120,6 +120,53 @@ async def set_policies(body: PoliciesIn, db: DbSession, officer: CurrentOfficer)
     return await get_policies(db, officer)
 
 
+# --- server health and retention -----------------------------------------------------
+
+@router.get("/server-health", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def server_health_now(db: DbSession, officer: CurrentOfficer, run: bool = False) -> dict[str, Any]:
+    """The last checks (run=true checks again now). State-level administrators only."""
+    from app.models import Policy
+    from app.services import server_health
+
+    if "/" in officer.jurisdiction_path:
+        raise HTTPException(403, "Only a state-level administrator sees the server's health.")
+    if run:
+        state = await server_health.run(db)
+    else:
+        row = await db.get(Policy, server_health.KEY)
+        state = (row.value.get("v") if row else None) or {}
+    people = len(await server_health._recipients(db))
+    return {"checks": [{"key": k, "label": server_health.LABELS[k], **state[k]} for k in server_health.LABELS if k in state],
+            "recipients": people}
+
+
+class RetentionIn(BaseModel):
+    rejected: int | None = None
+    challan: int | None = None
+    reports: int | None = None
+    contact: int | None = None
+    plate_crops: int | None = None
+    nic_files: int | None = None
+
+
+@router.get("/retention", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def get_retention(db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import retention
+
+    return {**await retention.due(db), "minimum": retention.MINIMUM, "default": retention.DEFAULT}
+
+
+@router.put("/retention", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_retention(body: RetentionIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import retention
+
+    try:
+        await retention.set_rules(db, officer, body.model_dump(exclude_none=True))
+    except retention.RetentionError as e:
+        raise HTTPException(422, str(e))
+    return {**await retention.due(db), "minimum": retention.MINIMUM, "default": retention.DEFAULT}
+
+
 class PublicDashboardIn(BaseModel):
     on: bool
     note: str = Field("", max_length=300)

@@ -77,6 +77,7 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
         ],
         # The camera's read: hidden while its camera is still being measured, until the officer has typed.
         "plate_read": plate_reading.shown(c), "plate_source": c.plate_source,
+        "purged_at": c.purged_at.isoformat() if c.purged_at else None,
         # The vehicle only. Owner name, address and phone are never sent to the browser.
         "lookup": None if lk is None else {"plate": lk.plate, "found": lk.found, "vehicle": lk.vehicle,
                                            "source": lk.source, "looked_up_at": lk.looked_up_at.isoformat()},

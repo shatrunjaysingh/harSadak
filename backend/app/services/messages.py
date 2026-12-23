@@ -7,6 +7,7 @@ the same transaction as the decision that caused it. This module delivers it:
     challan   to the vehicle owner          the e-challan notice, or its cancellation
     report    to the person who reported    what happened to their report
     alert     to a supervisor               a camera in their area stopped sending video
+              to a state administrator      a server problem (services/server_health.py)
 
 Indicus sends it on the workspace's own WhatsApp number, falling back to SMS, and
 keeps the opt-outs, the message log and the delivery receipts. Each message carries
@@ -109,6 +110,8 @@ async def recipient(db: AsyncSession, m: OutboxMessage) -> dict[str, str]:
 def _template_key(m: OutboxMessage) -> str:
     if m.target_type == "challan" and (m.facts or {}).get("cancelled"):
         return "cancelled"
+    if m.target_type == "alert" and (m.facts or {}).get("check"):
+        return "system"
     return m.target_type
 
 
@@ -124,6 +127,8 @@ def _params(m: OutboxMessage, who: dict[str, str]) -> list[str]:
         return [who["owner"], who["plate"], f.get("number", "")]
     if key == "report":
         return [f.get("reference", ""), f.get("outcome", "")]
+    if key == "system":
+        return [("OK: " if f.get("back") else "") + f.get("problem", ""), f.get("detail", ""), f.get("since", "")]
     return [f.get("camera", ""), f.get("place", ""), f.get("since", "")]
 
 

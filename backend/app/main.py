@@ -32,6 +32,7 @@ from app.api.v1 import settings as settings_routes
 from app.config import settings
 from app.core import crypto
 from app.services.cases import CaseError
+from app.services.evidence_store import EvidenceErased
 
 
 @asynccontextmanager
@@ -51,9 +52,13 @@ async def lifespan(_: FastAPI):
 
     watch = asyncio.create_task(live.watch_silence(SessionLocal))
     sender = asyncio.create_task(messages.run_forever(SessionLocal))
+    from app.services import retention, server_health
+
+    health = asyncio.create_task(server_health.run_forever(SessionLocal))
+    keeper = asyncio.create_task(retention.run_forever(SessionLocal))
     yield
-    watch.cancel()
-    sender.cancel()
+    for t in (watch, sender, health, keeper):
+        t.cancel()
 
 
 app = FastAPI(title=settings.product_name, version="0.1.0", lifespan=lifespan,
@@ -70,6 +75,11 @@ app.include_router(owners.public, prefix=settings.api_v1_prefix)
 @app.exception_handler(CaseError)
 async def _case_error(_: Request, exc: CaseError) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(EvidenceErased)
+async def _erased(_: Request, exc: EvidenceErased) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=410)
 
 
 @app.middleware("http")

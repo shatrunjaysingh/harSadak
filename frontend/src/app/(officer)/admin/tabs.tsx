@@ -317,6 +317,87 @@ function IradFiles() {
 // --- rules and modules ---------------------------------------------------------------
 
 /** Challans from citizen recordings: off until the state's notification allows them. */
+function ServerHealthCard() {
+  const { officer } = useOfficer();
+  const [h, setH] = useState<Awaited<ReturnType<typeof adminApi.serverHealth>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { adminApi.serverHealth().then(setH, () => setH(null)); }, []);
+  if (!h || !officer || officer.jurisdiction_path.includes("/")) return null;
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-medium">Server health</div>
+        <button className="btn-secondary" disabled={busy} onClick={async () => { setBusy(true); try { setH(await adminApi.serverHealth(true)); } finally { setBusy(false); } }}>Check now</button>
+      </div>
+      <p className="text-sm2 text-muted">
+        Checked every 5 minutes. A problem goes by WhatsApp or SMS to {h.recipients} state administrator{h.recipients === 1 ? "" : "s"} with a
+        mobile on record, and again each day while it lasts.{h.recipients === 0 && " Nobody will be told: add your mobile under Officers."}
+      </p>
+      {h.checks.length === 0 ? <p className="mt-2 text-sm2 text-muted">Not checked yet.</p> : (
+        <ul className="mt-2 space-y-1 text-sm2">
+          {h.checks.map((c) => (
+            <li key={c.key} className="flex flex-wrap items-center gap-2">
+              <span className={c.ok === false ? "badge-danger" : c.ok ? "badge-success" : "badge"}>{c.ok === false ? "Problem" : c.ok ? "OK" : "Not used"}</span>
+              <span className="font-medium">{c.label}</span><span className="text-muted">{c.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const RETENTION_LABEL: Record<string, [string, string]> = {
+  rejected: ["Rejected or cleared cases", "frames, plate crop, owner details and plate"],
+  challan: ["Challan cases (no appeal open)", "also the challan PDF"],
+  reports: ["Citizen reports not made a challan", "frames, owner details and plate"],
+  contact: ["Reporter's mobile number", "kept only to tell them the outcome"],
+  plate_crops: ["Camera plate crops", "the plate-reading training set"],
+  nic_files: ["NIC hand-over files", "once NIC's numbers are recorded"],
+};
+const DUE_KEY: Record<string, string> = { rejected: "rejected_cases", challan: "challan_cases", reports: "reports", contact: "contacts", plate_crops: "plate_crops", nic_files: "nic_files" };
+
+function RetentionCard() {
+  const { officer } = useOfficer();
+  const [r, setR] = useState<import("@/lib/api").Retention | null>(null);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => { adminApi.retention().then((x) => { setR(x); setEdit(Object.fromEntries(Object.entries(x.rules).map(([k, v]) => [k, String(v)]))); }, () => setR(null)); }, []);
+  if (!r) return null;
+  const state = officer && !officer.jurisdiction_path.includes("/");
+  async function save() {
+    setMsg(null);
+    try { const x = await adminApi.setRetention(Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, Number(v)]))); setR(x); setMsg("Saved. Applied in tonight's run."); }
+    catch (e) { setMsg((e as Error).message); }
+  }
+  return (
+    <div className="card p-4">
+      <div className="font-medium">How long personal data is kept</div>
+      <p className="text-sm2 text-muted">
+        DPDP Act: kept only as long as the purpose needs it. Removed once a day. What stays is a stub with the counts (offence,
+        district, dates, outcome) and each file&apos;s fingerprint, so the audit log still shows what existed. Undecided work is never
+        touched, and the audit log is never deleted.
+      </p>
+      <table className="mt-3 w-full text-sm2">
+        <thead><tr className="text-left text-xs2 text-muted"><th className="py-1 font-medium">What</th><th className="py-1 font-medium">Days</th><th className="py-1 text-right font-medium">Due tonight</th></tr></thead>
+        <tbody>
+          {Object.keys(RETENTION_LABEL).map((k) => (
+            <tr key={k} style={{ borderTop: "1px solid var(--border)" }}>
+              <td className="py-1.5 pr-3"><div>{RETENTION_LABEL[k][0]}</div><div className="text-xs2 text-muted">{RETENTION_LABEL[k][1]} · at least {r.minimum[k]} days</div></td>
+              <td className="py-1.5"><input className="input w-24" type="number" min={r.minimum[k]} max={3650} disabled={!state} value={edit[k] ?? ""}
+                onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} aria-label={`${RETENTION_LABEL[k][0]}: days`} /></td>
+              <td className="py-1.5 text-right tabular-nums">{r.due[DUE_KEY[k]] ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {state ? <button className="btn-primary mt-3" onClick={save}>Save periods</button> : <p className="mt-2 text-xs2 text-muted">Only a state-level administrator can change these.</p>}
+      {msg && <p className="mt-2 text-sm2 text-muted">{msg}</p>}
+      <p className="mt-2 text-xs2 text-muted">Live GPS from vehicles is kept 30 days. Backups keep 14 days, so removed data leaves the backups within two weeks.</p>
+    </div>
+  );
+}
+
 function PublicDashboardCard() {
   const { officer } = useOfficer();
   const [r, setR] = useState<{ on: boolean; note: string } | null>(null);
@@ -459,6 +540,8 @@ export function RulesTab() {
       </div>
       <CitizenChallansCard />
       <PublicDashboardCard />
+      <ServerHealthCard />
+      <RetentionCard />
       {features.data?.map((f) => (
         <div key={f.key} className="card flex items-center justify-between gap-4 p-4">
           <div><div className="font-medium">{f.label}</div><div className="text-sm2 text-muted">{f.description}</div></div>

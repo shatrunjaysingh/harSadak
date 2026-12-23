@@ -37,7 +37,7 @@ async def store(db: AsyncSession, data: bytes, *, kind: str, mime: str) -> Evide
         raise ValueError(f"Evidence type not accepted: {mime}")
     digest = hashlib.sha256(data).hexdigest()
     found = (await db.execute(select(EvidenceFile).where(EvidenceFile.sha256 == digest))).scalar_one_or_none()
-    if found is not None:
+    if found is not None and found.erased_at is None:
         return found
     rel = Path(digest[:2]) / f"{digest}{EXT[mime]}"
     path = _root() / rel
@@ -47,15 +47,39 @@ async def store(db: AsyncSession, data: bytes, *, kind: str, mime: str) -> Evide
         tmp.write_bytes(data)
         os.chmod(tmp, 0o444)
         tmp.replace(path)
+    if found is not None:  # the same bytes came again after being erased: a new file, same row
+        found.erased_at, found.path = None, str(rel)
+        await db.flush()
+        return found
     ev = EvidenceFile(sha256=digest, kind=kind, mime=mime, size=len(data), path=str(rel))
     db.add(ev)
     await db.flush()
     return ev
 
 
+class EvidenceErased(Exception):
+    """Deleted under the retention rules."""
+
+
 def read(ev: EvidenceFile) -> bytes:
+    if ev.erased_at is not None:
+        raise EvidenceErased(f"Evidence file {ev.id} was deleted under the retention rules on {ev.erased_at:%d %b %Y}.")
     data = (_root() / ev.path).read_bytes()
     if hashlib.sha256(data).hexdigest() != ev.sha256:
         # A changed file is never served as evidence.
         raise EvidenceIntegrityError(f"Evidence file {ev.id} does not match its recorded hash")
     return data
+
+
+def erase(ev: EvidenceFile, now) -> bool:
+    """Deletes the file; the row and its hash stay. True if it was there to delete."""
+    if ev.erased_at is not None:
+        return False
+    p = _root() / ev.path
+    try:
+        os.chmod(p, 0o644)
+        p.unlink()
+    except FileNotFoundError:
+        pass
+    ev.erased_at = now
+    return True

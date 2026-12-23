@@ -45,6 +45,18 @@ same row counts, the same 39 evidence files, and an intact audit chain.
 
 **Practise a restore every month** into a spare database. A backup never restored is a hope.
 
+## Server alerts and retention
+
+The API checks itself every 5 minutes: disk space, the last backup (`last-ok.json`,
+written by `backup.sh`), messages stuck or failing, NIC files not uploaded or not
+numbered, NIC's payment report, the camera manager, and the audit chain (daily). A
+problem goes by WhatsApp or SMS through Indicus to every state administrator with a
+mobile on record, and again each day while it lasts. Give at least two of them a
+mobile. Administration → Rules shows the checks.
+
+Personal data is removed on the periods set under Administration → Rules (DPDP Act).
+Removed files stay in the backups until those age out (14 days).
+
 ## Not done by the installer
 
 - TLS certificates, the firewall, the state's single sign-on.

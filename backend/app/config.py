@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     evidence_dir: Path = Path("var/evidence")
     #: The latest still of each camera (faces blurred), for drawing lanes. Replaced, not kept.
     snapshot_dir: Path = Path("var/snapshots")
+    #: Where deploy/backup.sh writes; it leaves last-ok.json there when a backup finishes.
+    #: Unset in development: the backup check is then skipped.
+    backup_dir: Path | None = None
+    #: Alert when the evidence disk has less than this free (or under 10%).
+    disk_min_free_gb: int = 20
 
     # --- Personal data ---
     #: Encrypts owner names, addresses and phone numbers at rest. Required outside
