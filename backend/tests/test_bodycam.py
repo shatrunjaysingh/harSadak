@@ -76,3 +76,29 @@ async def test_a_filmed_time_code_measures_the_cameras_clock(client, world):
     assert frame_clock.assess(stamp, standard + timedelta(hours=2))["status"] == "ok"
     assert "corrected by 7.5 s" in frame_clock.text(frame_clock.assess(stamp, standard + timedelta(hours=2)))
     assert frame_clock.assess(stamp, standard + timedelta(days=3))["status"] == "unknown"
+
+
+async def test_marks_are_scored_against_the_cases_the_shifts_cameras_found(client, world):
+    cam = await _bodycam(world)
+    await login(client, world["users"]["field"])
+    assert (await client.post("/api/v1/fleet/duty/start", json={"bodycam_id": cam})).status_code == 200
+    now = datetime.now(UTC)
+    # Seen by both; seen only by the officer; found only by the camera.
+    await client.post("/api/v1/fleet/duty/marks", json={"at": now.isoformat(), "violation": "triple_riding"})
+    await client.post("/api/v1/fleet/duty/marks", json={"at": (now + timedelta(seconds=1)).isoformat(), "violation": "no_helmet"})
+    await ingest(client, cam, track="mk1", seed=90, observed_at=(now + timedelta(seconds=8)).isoformat())
+    await ingest(client, cam, track="mk2", seed=91, observed_at=(now + timedelta(seconds=2)).isoformat(),
+                 violation="wrong_side")
+    await client.post("/api/v1/fleet/duty/end")
+
+    await login(client, world["users"]["sup"])
+    r = (await client.get("/api/v1/results/marks")).json()
+    by = {v["violation"]: v for v in r["by_violation"]}
+    assert by["triple_riding"]["matched"] == 1 and by["no_helmet"]["missed"] == 1
+    assert by["wrong_side"]["camera_only"] == 1
+    mine = next(s for s in r["shifts"] if s["bodycam_id"] == cam)
+    assert (mine["marks"], mine["matched"], mine["missed"], mine["camera_only"]) == (2, 1, 1, 1)
+    # Another zone's officer does not see this shift.
+    await login(client, world["users"]["z2"])
+    other = (await client.get("/api/v1/results/marks")).json()
+    assert not any(s["bodycam_id"] == cam for s in other["shifts"])

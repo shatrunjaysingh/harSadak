@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
-import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type Results } from "@/lib/api";
+import { STATUS_LABEL, VIOLATION_LABEL, adminApi, api, type Accuracy, type Impact, type MarksScore, type Results } from "@/lib/api";
 
 function Bars({ title, data, labels }: { title: string; data: Record<string, number>; labels?: Record<string, string> }) {
   const max = Math.max(1, ...Object.values(data));
@@ -105,14 +105,49 @@ function AccuracyCard({ a }: { a: Accuracy | null }) {
   );
 }
 
+/** What officers on duty marked, against what their vehicle's or body camera found. */
+function MarksCard({ m }: { m: MarksScore | null }) {
+  if (!m) return null;
+  return (
+    <div className="card mt-6 p-4">
+      <div className="label">What the crews saw, against what the cameras found (last {m.days} days)</div>
+      <p className="text-sm2 text-muted">
+        Each &quot;I see a violation&quot; mark is matched to a case of the same kind from that shift&apos;s cameras within {m.match_seconds} s.
+        A mark with no case is one the cameras missed: look at those cameras&apos; mounting and settings first.
+      </p>
+      {m.total.marks === 0 && m.total.camera_only === 0 ? <p className="mt-2 text-sm2">No marks yet. Crews mark from the On duty page.</p> : (
+        <>
+          <div className="mt-3 grid gap-4 sm:grid-cols-4">
+            <div><div className="text-2xl font-semibold tabular-nums">{m.caught_share == null ? "—" : share(m.caught_share)}</div><div className="text-xs2 text-muted">of {m.total.marks} marks the cameras also caught</div></div>
+            <div><div className="text-2xl font-semibold tabular-nums">{m.total.missed}</div><div className="text-xs2 text-muted">seen by the crew, missed by the cameras</div></div>
+            <div><div className="text-2xl font-semibold tabular-nums">{m.total.camera_only}</div><div className="text-xs2 text-muted">found by the cameras only (the crew may not have noticed)</div></div>
+            <div><div className="text-2xl font-semibold tabular-nums">{m.shifts.length}</div><div className="text-xs2 text-muted">shifts with marks or cases</div></div>
+          </div>
+          <table className="mt-3 w-full text-sm2">
+            <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">Violation</th><th>Marks</th><th>Caught</th><th>Missed</th><th>Camera only</th></tr></thead>
+            <tbody>{m.by_violation.map((v) => (
+              <tr key={v.violation} style={{ borderTop: "1px solid var(--border)" }}>
+                <td className="py-1.5 pr-3">{VIOLATION_LABEL[v.violation] ?? v.label}</td><td className="tabular-nums">{v.marks}</td>
+                <td className="font-medium tabular-nums">{v.caught_share == null ? "—" : share(v.caught_share)}</td>
+                <td className="tabular-nums">{v.missed}</td><td className="tabular-nums">{v.camera_only}</td>
+              </tr>))}</tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function ResultsPage() {
   const { area } = useOfficer();
   const [r, setR] = useState<Results | null>(null);
   const [impact, setImpact] = useState<Impact | null>(null);
   const [acc, setAcc] = useState<Accuracy | null>(null);
+  const [marks, setMarks] = useState<MarksScore | null>(null);
   useEffect(() => {
     api.results(area || undefined).then(setR, () => setR(null));
     adminApi.accuracy(area || undefined).then(setAcc, () => setAcc(null));
+    adminApi.marks(area || undefined).then(setMarks, () => setMarks(null));
   }, [area]);
   useEffect(() => {
     adminApi.impact().then(setImpact, () => setImpact(null));
@@ -137,6 +172,7 @@ export default function ResultsPage() {
         </>
       )}
       <AccuracyCard a={acc} />
+      <MarksCard m={marks} />
       <ImpactCard impact={impact} />
     </div>
   );

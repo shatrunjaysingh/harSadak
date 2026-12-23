@@ -110,6 +110,12 @@ export type CaseLocation =
 
 /** A lane as fractions of the picture (0–1), and the way traffic may move in it. */
 export type Lane = { polygon: [number, number][]; direction: [number, number] };
+type MarkCounts = { marks: number; matched: number; missed: number; camera_only: number };
+export type MarksScore = {
+  days: number; match_seconds: number; total: MarkCounts; caught_share: number | null;
+  by_violation: (MarkCounts & { violation: string; label: string; caught_share: number | null })[];
+  shifts: (MarkCounts & { shift_id: string; started_at: string; vehicle_id: string | null; bodycam_id: string | null; cameras: number })[];
+};
 export type CameraRow = {
   id: string;
   name: string;
@@ -462,6 +468,7 @@ export const adminApi = {
     call<{ status: string }>(`/appeals/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   impact: () => call<Impact>("/results/impact"),
   accuracy: (area?: string) => call<Accuracy>(`/results/accuracy${area ? `?area=${encodeURIComponent(area)}` : ""}`),
+  marks: (area?: string) => call<MarksScore>(`/results/marks${area ? `?area=${encodeURIComponent(area)}` : ""}`),
   cameras: () => call<CameraRow[]>("/cameras"),
   cameraHealth: () => call<CameraHealth[]>("/cameras/health"),
   sendGps: (id: string, fixes: GpsFix[]) =>

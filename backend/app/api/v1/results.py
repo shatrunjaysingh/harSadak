@@ -151,3 +151,64 @@ async def accuracy(db: DbSession, officer: CurrentOfficer, area: str | None = No
                       for k, b in sorted(by_cam.items(), key=lambda x: -x[1]["decided"])],
         "ai": ai,
     }
+
+
+# --- what officers on duty saw, against what the cameras found ------------------------
+
+#: A mark and a case are the same event if they are this close in time.
+MATCH_S = 30
+
+
+@router.get("/results/marks", dependencies=[Depends(require(Permission.RESULTS_READ))])
+async def marks_against_cases(db: DbSession, officer: CurrentOfficer, area: str | None = None,
+                              days: int = 30) -> dict[str, Any]:
+    """For shifts with a vehicle or body camera: each "I saw one" mark is matched to a
+    case from that shift's cameras of the same violation within 30 s. A mark with no
+    case is one the cameras missed; a case with no mark is one only the camera saw
+    (the crew may simply not have noticed: it is not counted against the camera)."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Shift, ShiftMark
+
+    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
+    shifts = (await db.execute(select(Shift).where(
+        scope.visible(Shift.jurisdiction_path, officer.jurisdiction_path, area), Shift.started_at >= since))).scalars().all()
+    cams = (await db.execute(select(Camera))).scalars().all()
+    by_type: dict[str, dict[str, int]] = {}
+    rows: list[dict[str, Any]] = []
+    for s in shifts:
+        ids = [c.id for c in cams if (s.vehicle_id and c.vehicle_id == s.vehicle_id) or c.id == s.bodycam_id]
+        end = s.ended_at or datetime.now(UTC)
+        marks = (await db.execute(select(ShiftMark).where(ShiftMark.shift_id == s.id).order_by(ShiftMark.at))).scalars().all()
+        found = [] if not ids else (await db.execute(select(Case).where(
+            Case.camera_id.in_(ids), Case.observed_at >= s.started_at - timedelta(seconds=MATCH_S),
+            Case.observed_at <= end + timedelta(seconds=MATCH_S)).order_by(Case.observed_at))).scalars().all()
+        used: set = set()
+        matched = missed = 0
+        for m in marks:
+            hit = next((c for c in found if c.id not in used
+                        and (m.violation == "other" or c.violation == m.violation)
+                        and abs((c.observed_at - m.at).total_seconds()) <= MATCH_S), None)
+            t = by_type.setdefault(m.violation, {"marks": 0, "matched": 0, "missed": 0, "camera_only": 0})
+            t["marks"] += 1
+            if hit is not None:
+                used.add(hit.id)
+                matched += 1
+                t["matched"] += 1
+            else:
+                missed += 1
+                t["missed"] += 1
+        camera_only = [c for c in found if c.id not in used]
+        for c in camera_only:
+            by_type.setdefault(c.violation, {"marks": 0, "matched": 0, "missed": 0, "camera_only": 0})["camera_only"] += 1
+        if marks or found:
+            rows.append({"shift_id": str(s.id), "started_at": s.started_at.isoformat(), "vehicle_id": s.vehicle_id,
+                         "bodycam_id": s.bodycam_id, "cameras": len(ids), "marks": len(marks), "matched": matched,
+                         "missed": missed, "camera_only": len(camera_only)})
+    total = {k: sum(t[k] for t in by_type.values()) for k in ("marks", "matched", "missed", "camera_only")}
+    return {"days": days, "match_seconds": MATCH_S, "total": total,
+            "caught_share": round(total["matched"] / total["marks"], 3) if total["marks"] else None,
+            "by_violation": [{"violation": k, "label": OFFENCES[k].label if k in OFFENCES else "Other", **v,
+                              "caught_share": round(v["matched"] / v["marks"], 3) if v["marks"] else None}
+                             for k, v in sorted(by_type.items())],
+            "shifts": sorted(rows, key=lambda r: r["started_at"], reverse=True)[:50]}
