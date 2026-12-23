@@ -119,6 +119,31 @@ async def set_policies(body: PoliciesIn, db: DbSession, officer: CurrentOfficer)
     return await get_policies(db, officer)
 
 
+class CitizenChallansIn(BaseModel):
+    on: bool
+    notification_ref: str = Field("", max_length=200)
+    offences: list[str]
+    max_age_days: int = 7
+
+
+@router.get("/policies/citizen-challans")
+async def get_citizen_challans(db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import citizen_challans
+
+    return await citizen_challans.rules(db)
+
+
+@router.put("/policies/citizen-challans", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_citizen_challans(body: CitizenChallansIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import citizen_challans
+
+    try:
+        return await citizen_challans.set_rules(db, officer, on=body.on, notification_ref=body.notification_ref,
+                                                offences=body.offences, max_age_days=body.max_age_days)
+    except citizen_challans.CitizenChallanError as e:
+        raise HTTPException(422, str(e))
+
+
 # --- areas: pilot and control, for measuring results ---------------------------------
 
 @router.get("/areas", dependencies=[Depends(require(Permission.OFFICER_READ))])

@@ -48,7 +48,12 @@ async def device_problem(db: AsyncSession, camera: Camera, observed_at: datetime
         return ("No duty shift was open for this body camera when it recorded this, so nobody can say who wore it. "
                 "Officers start a shift with the body camera's number on the On duty page.")
     if camera.kind == "citizen":
-        return "A citizen's phone is not an approved device: warnings only."
+        from app.services import citizen_challans
+
+        r = await citizen_challans.rules(db)
+        if not (r["on"] and r["notification_ref"]):
+            return "Challans from citizen reports are not turned on for this state: warnings only."
+        return None
     if camera.device_approval_expires and day > camera.device_approval_expires:
         return (f"The camera's Rule 167A approval ran out on {camera.device_approval_expires:%d %b %Y}, "
                 "before this was recorded.")

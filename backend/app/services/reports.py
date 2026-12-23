@@ -1,5 +1,6 @@
 """Citizen reports: accepted from anyone, blurred before storage, reviewed by an officer,
-and at most turned into a warning. Never a challan."""
+and turned into a warning; or, where the state has turned it on, sent for a challan
+that a second officer decides (services/citizen_challans.py)."""
 
 from __future__ import annotations
 
@@ -178,6 +179,14 @@ async def decide(db: AsyncSession, rep: CitizenReport, officer: Officer, *, deci
                        facts={"number": number, "offence": o.label, "place": rep.place,
                               "when": rep.observed_at.astimezone(IST).strftime("%d %b %Y %H:%M")})
         detail = {"warning": w.number, "wording": source}
+    elif decision == "challan":
+        from app.services import citizen_challans
+
+        try:
+            case = await citizen_challans.forward(db, rep, officer)
+        except citizen_challans.CitizenChallanError as e:
+            raise ReportError(str(e))
+        detail = {"case": case.number}
     elif decision == "not_actionable":
         if reason_code not in NOT_ACTIONABLE:
             raise ReportError("Choose a reason.")
@@ -190,9 +199,12 @@ async def decide(db: AsyncSession, rep: CitizenReport, officer: Officer, *, deci
         # The person who reported asked for updates: tell them what happened, never who the owner is.
         from app.services import workflow as wf
 
-        outcome = ("a warning is being sent to the vehicle owner" if decision == "warn"
-                   else "it could not be acted on")
-        outcome_hi = "vahan malik ko chetavani bheji ja rahi hai" if decision == "warn" else "is par karyavahi nahi ho saki"
+        outcome = {"warn": "a warning is being sent to the vehicle owner",
+                   "challan": "it has been sent to an officer to decide on a challan"}.get(decision,
+                                                                                         "it could not be acted on")
+        outcome_hi = {"warn": "vahan malik ko chetavani bheji ja rahi hai",
+                      "challan": "challan ke nirnay ke liye adhikari ko bheji gayi hai"}.get(decision,
+                                                                                         "is par karyavahi nahi ho saki")
         wf.queue(db, "sms", "report", str(rep.id),
                  f"Aapki report {rep.reference} dekhi gayi: {outcome_hi}. / Your report {rep.reference} was checked: "
                  f"{outcome}. Thank you. - {settings.product_name}",

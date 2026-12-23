@@ -29,7 +29,7 @@ from app.config import settings
 from app.core import scope
 from app.core.offences import OFFENCES
 from app.core.rbac import Permission
-from app.models import CitizenReport, Jurisdiction
+from app.models import Case, CitizenReport, Jurisdiction
 from app.services import face_blur, integrations, photo_forensics, reports
 
 public = APIRouter(prefix="/public", tags=["public"])
@@ -168,6 +168,10 @@ async def _report_or_404(db: DbSession, officer: CurrentOfficer, report_id: uuid
 async def report_detail(report_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
     r = await _report_or_404(db, officer, report_id)
     o = OFFENCES[r.violation]
+    from app.services import citizen_challans
+
+    rules = await citizen_challans.rules(db)
+    case = (await db.execute(select(Case.id, Case.number).where(Case.report_id == r.id))).first()
     # Never sent: the reporter's contact and the owner's details.
     return {**_summary(r), "offence": {"label": o.label, "label_hi": o.label_hi},
             "frames": [{"id": str(f.evidence.id), "sha256": f.evidence.sha256, "faces_blurred": f.faces_blurred}
@@ -178,7 +182,9 @@ async def report_detail(report_id: uuid.UUID, db: DbSession, officer: CurrentOff
             "decided_at": r.decided_at.isoformat() if r.decided_at else None,
             "warning": None if r.warning is None else {"number": r.warning.number, "text": r.warning.text,
                                                        "delivery": r.warning.delivery},
-            "reasons": reports.NOT_ACTIONABLE}
+            "reasons": reports.NOT_ACTIONABLE,
+            "challan": {"turned_on": rules["on"], "problems": citizen_challans.problems(r, rules) if rules["on"] else [],
+                        "case": None if case is None else {"id": str(case.id), "number": case.number}}}
 
 
 class PlateIn(BaseModel):

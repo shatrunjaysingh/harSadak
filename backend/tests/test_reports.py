@@ -84,3 +84,65 @@ async def test_report_rules(client, world):
     for _ in range(10):
         last = await send(client, world["z1"])
     assert last.status_code == 429
+
+
+async def test_where_the_state_allows_it_a_checked_recording_can_become_a_challan(client, world):
+    """Off by default. On, only an in-app recording with a checked clock and GPS goes; the
+    officer who sends it cannot also approve it."""
+    from app.db import SessionLocal
+    from app.models import Jurisdiction
+    from tests.test_fleet import clip, send_recording
+
+    async with SessionLocal() as db:
+        (await db.get(Jurisdiction, world["z1"])).geo = {"points": [[23.36, 85.33]], "radius_km": 3}
+        await db.commit()
+    report_routes.reset_for_tests()
+    assert (await send_recording(client, world, clip())).status_code == 201
+    assert (await send(client, world["z1"])).status_code == 201  # a gallery photo
+    await login(client, world["users"]["z1"])
+    rows = (await client.get("/api/v1/reports")).json()
+    by_kind = {}
+    for row in rows[:2]:
+        d = (await client.get(f"/api/v1/reports/{row['id']}")).json()
+        by_kind["app" if (d["capture"] or {}).get("in_app") else "gallery"] = d
+    rec, gallery = by_kind["app"], by_kind["gallery"]
+    await client.post(f"/api/v1/reports/{rec['id']}/plate", json={"plate": PLATE})
+    await client.post(f"/api/v1/reports/{gallery['id']}/plate", json={"plate": PLATE})
+    off = await client.post(f"/api/v1/reports/{rec['id']}/decision", json={"decision": "challan"})
+    assert off.status_code == 409 and "not turned on" in off.text
+
+    # Only a state administrator turns it on, and only with the state's notification recorded.
+    await login(client, world["users"]["admin"])
+    body = {"on": True, "notification_ref": "", "offences": ["no_helmet"], "max_age_days": 7}
+    assert (await client.put("/api/v1/settings/policies/citizen-challans", json=body)).status_code == 422
+    body["notification_ref"] = "Notification 12/2027 dated 2 Jan 2027"
+    try:
+        r = await client.put("/api/v1/settings/policies/citizen-challans", json=body)
+        assert r.status_code == 200, r.text
+
+        await login(client, world["users"]["z1"])
+        g = (await client.get(f"/api/v1/reports/{gallery['id']}")).json()
+        assert any("gallery" in p for p in g["challan"]["problems"])
+        assert (await client.post(f"/api/v1/reports/{gallery['id']}/decision", json={"decision": "challan"})).status_code == 409
+        d = (await client.get(f"/api/v1/reports/{rec['id']}")).json()
+        assert d["challan"]["problems"] == [], d["challan"]
+        sent = await client.post(f"/api/v1/reports/{rec['id']}/decision", json={"decision": "challan"})
+        assert sent.status_code == 200 and sent.json()["status"] == "sent_for_challan"
+        case = (await client.get(f"/api/v1/reports/{rec['id']}")).json()["challan"]["case"]
+        c = (await client.get(f"/api/v1/cases/{case['id']}")).json()
+        assert c["status"] == "ready_for_review" and c["plate"] == PLATE
+        decision = {"decision": "approve", "vehicle_match_confirmed": True, "evidence_seen": c["evidence_hashes"]}
+        same = await client.post(f"/api/v1/cases/{case['id']}/decision", json=decision)
+        assert same.status_code == 409 and "different officer" in same.text
+
+        await login(client, world["users"]["z1b"])
+        ok = await client.post(f"/api/v1/cases/{case['id']}/decision", json=decision)
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["status"] == "challan_issued", ok.json()["status"]
+        ch = (await client.get(f"/api/v1/cases/{case['id']}")).json()["challan"]
+        pdf = await client.get(f"/api/v1/challans/{ch['id']}/pdf")
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    finally:
+        await login(client, world["users"]["admin"])
+        await client.put("/api/v1/settings/policies/citizen-challans",
+                         json={**body, "on": False})

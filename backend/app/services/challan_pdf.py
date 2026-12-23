@@ -147,7 +147,10 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     from app.services import frame_clock, location
 
     coords = location.text(where)
-    if where.get("source") == "device_gps":
+    if where.get("source") == "phone_gps":
+        how = f"GPS of the {where['device']}, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
+        located_by = f"located by the GPS of the reporter's phone, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
+    elif where.get("source") == "device_gps":
         how = f"GPS of mobile device {where['device']}, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
         located_by = f"located by the GPS of the device, reading at {ist(datetime.fromisoformat(where['gps_at']))}"
     else:
@@ -186,21 +189,24 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
             *([("Vehicle movement", f"{where['speed_kmh']:.0f} km/h, heading {where['heading_deg']:.0f} degrees")]
               if where.get("source") == "device_gps" and where.get("speed_kmh") is not None
               and where.get("heading_deg") is not None else []),
-            ("Camera / device", f"{camera['id']} ({camera['kind']})"),
-            ("Device approval (Rule 167A)", camera.get("device_approval_ref") or "Not recorded - demo footage")])
+            *([("Source", "A citizen's recording, made in the official app"),
+               ("Allowed by", camera.get("device_approval_ref") or "[state notification]")]
+              if camera.get("kind") == "citizen" else
+              [("Camera / device", f"{camera['id']} ({camera['kind']})"),
+               ("Device approval (Rule 167A)", camera.get("device_approval_ref") or "Not recorded - demo footage")])])
     if map_png:
         d.gap(4)
         d.image(map_png, [], 78 * mm)
         arrow = {"camera_survey": "Arrow: the way the camera faces. ", "device_gps": "Arrow: the vehicle's heading. "}
         d.line(f"Red dot: the location above; circle: its accuracy. "
-               f"{arrow[where['source']] if where.get('heading_deg') is not None else ''}{map_note}", 8)
+               f"{arrow.get(where['source'], '') if where.get('heading_deg') is not None else ''}{map_note}", 8)
         d.line("The map is for orientation only. The coordinates above are the record.", 8)
     d.gap()
 
     d._need(85 * mm + 30)  # keep the heading with its picture
     d.heading("Evidence")
     d.image(frame, boxes, 85 * mm)
-    d.line("Faces are blurred. Boxes show what the system detected.", 8)
+    d.line("Faces are blurred." + ("" if camera.get("kind") == "citizen" else " Boxes show what the system detected."), 8)
     d.line("SHA-256 of the evidence files the officer reviewed:", 8, bold=True)
     for h in evidence_hashes:
         d.line(h, 7, indent=4)
@@ -209,20 +215,35 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d.heading("Approved by")
     d.rows([("Officer", f"{officer['full_name']}, {officer['designation']}"), ("Badge no.", officer["badge_no"]),
             ("Approved at", ist(decided_at))])
-    d.para("The violation was detected by an automated system and reviewed by the officer named above, "
-           "who approved this challan. The system does not issue challans on its own.", 9)
+    citizen = camera.get("kind") == "citizen"
+    if citizen:
+        d.para("The violation was recorded by a member of the public in the official app, checked by one officer "
+               "and approved by the different officer named above. The person who reported is not named here. "
+               f"Challans from citizen reports are allowed by {camera.get('device_approval_ref') or '[notification]'}.", 9)
+    else:
+        d.para("The violation was detected by an automated system and reviewed by the officer named above, "
+               "who approved this challan. The system does not issue challans on its own.", 9)
 
     d.page()
     d.heading("DRAFT - Certificate under Section 63, Bharatiya Sakshya Adhiniyam 2023", 13)
     d.para("For review by the state's legal department before use. Structure follows the Schedule to the Act.", 9)
     d.gap()
-    d.heading("Part A - by the person in charge of the device", 11)
-    d.para(f"I, {officer['full_name']}, {officer['designation']} (badge {officer['badge_no']}), state that the "
-           f"electronic records listed below were produced by the device {camera['id']} at {camera['place']} "
-           f"({coords}, {located_by}) in "
-           "the ordinary course of its use for traffic enforcement; that the device was operating properly "
-           "during the period of the records; and that the records were stored by the case management system, "
-           "which identifies each file by its SHA-256 hash value, without alteration.", 10)
+    if citizen:
+        d.heading("Part A - by the officer receiving the records", 11)
+        d.para(f"I, {officer['full_name']}, {officer['designation']} (badge {officer['badge_no']}), state that the "
+               "electronic records listed below were received from a member of the public through the official app, "
+               f"recorded at {coords} ({located_by}); that the app fingerprinted the recording on the phone when "
+               "recording stopped and the fingerprint matched on receipt; and that the records were stored by the "
+               "case management system, which identifies each file by its SHA-256 hash value, without alteration. "
+               "[Legal department: decide whether the reporter's own certificate is also required.]", 10)
+    else:
+        d.heading("Part A - by the person in charge of the device", 11)
+        d.para(f"I, {officer['full_name']}, {officer['designation']} (badge {officer['badge_no']}), state that the "
+               f"electronic records listed below were produced by the device {camera['id']} at {camera['place']} "
+               f"({coords}, {located_by}) in "
+               "the ordinary course of its use for traffic enforcement; that the device was operating properly "
+               "during the period of the records; and that the records were stored by the case management system, "
+               "which identifies each file by its SHA-256 hash value, without alteration.", 10)
     d.gap(4)
     d.line("Electronic records (SHA-256):", 9, bold=True)
     for h in evidence_hashes:
@@ -231,7 +252,7 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     d.rows([("Device", f"{camera['id']} - {camera['name']}"),
             ("Device approval", camera.get("device_approval_ref") or "[to be filled]"),
             ("Time of the records", f"{ist(observed_at)}. {time_source}."),
-            ("Location of the records", f"{coords} ({'device GPS' if where.get('source') == 'device_gps' else 'surveyed camera position'})")], 9)
+            ("Location of the records", f"{coords} ({ {'device_gps': 'device GPS', 'phone_gps': 'GPS of the reporter phone'}.get(where.get('source'), 'surveyed camera position')})")], 9)
     d.gap(12)
     d.line("Signature: ______________________     Date: ____________     Place: ____________")
     d.gap(14)

@@ -33,6 +33,10 @@ def assess(clock: dict[str, Any] | None, observed_at: datetime) -> dict[str, Any
         return {"status": "unknown", "problem": "The camera software did not say how its clock was kept."}
     off = clock.get("offset_ms")
     out = {k: clock.get(k) for k in ("source", "ntp_server", "offset_ms", "checked_at", "note", "method")}
+    if clock.get("source") == "phone_checked":
+        # The reporter's phone, checked against the server just before recording; the
+        # time was corrected by the measured offset when the report arrived.
+        return {**out, "status": "ok"}
     if clock.get("source") == "camera_checked":
         try:
             age = abs((observed_at - datetime.fromisoformat(str(clock.get("checked_at")))).total_seconds())
@@ -72,6 +76,10 @@ def of_case(case: Case) -> dict[str, Any]:
 
 
 def text(a: dict[str, Any]) -> str:
+    if a.get("source") == "phone_checked":
+        off = a.get("offset_ms") or 0
+        return (f"From the reporter's phone, whose clock was checked against this system's server just before "
+                f"recording and corrected by {abs(off) / 1000:.1f} s; accurate to about 2 s")
     if a.get("source") == "camera_checked" and a["status"] == "ok":
         off = a.get("offset_ms") or 0
         return (f"From the camera's own clock, corrected by {abs(off) / 1000:.1f} s ({'it was ahead' if off > 0 else 'it was behind'}) "

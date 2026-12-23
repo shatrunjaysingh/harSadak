@@ -4,7 +4,7 @@ import { CheckCircle2, CircleAlert, Copy, Crosshair, FileUp, KeyRound, Plus, Shi
 import { useCallback, useEffect, useState } from "react";
 import { LaneEditor } from "@/components/LaneEditor";
 import { useOfficer } from "@/components/OfficerShell";
-import { ROLE_NAME, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
+import { ROLE_NAME, VIOLATION_LABEL, adminApi, can, type AreaRow, type AuditRow, type CameraRow, type CitizenChallanRules, type IntegrationRow, type OfficerRow, type RoleRow } from "@/lib/api";
 import { when } from "@/lib/format";
 
 function useLoad<T>(fn: () => Promise<T>) {
@@ -315,6 +315,59 @@ function IradFiles() {
 
 // --- rules and modules ---------------------------------------------------------------
 
+/** Challans from citizen recordings: off until the state's notification allows them. */
+function CitizenChallansCard() {
+  const { officer } = useOfficer();
+  const [r, setR] = useState<CitizenChallanRules | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => { adminApi.citizenChallans().then(setR, () => setR(null)); }, []);
+  if (!r) return null;
+  const state = officer && !officer.jurisdiction_path.includes("/");
+  const save = async (next: CitizenChallanRules) => {
+    setMsg(null);
+    try { setR(await adminApi.setCitizenChallans(next)); setMsg("Saved."); } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-medium">Challans from citizen reports</div>
+        <span className={r.on ? "badge-warning" : "badge"}>{r.on ? "On" : "Off: warnings only"}</span>
+      </div>
+      <p className="text-sm2 text-muted">
+        Delhi and Pune issue challans from citizens&apos; photos after police check them. Turn this on only when the state has
+        notified it. Only recordings made in the app qualify (checked clock, GPS within 30 m, unchanged file, no signs of
+        editing), and a different officer decides each one.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm2">State notification (number and date)
+          <input className="input mt-1" value={r.notification_ref} disabled={!state} maxLength={200}
+            onChange={(e) => setR({ ...r, notification_ref: e.target.value })} placeholder="e.g. Notification 12/2027 dated 2 Jan 2027" />
+        </label>
+        <label className="text-sm2">Reports up to (days old)
+          <input type="number" className="input mt-1 w-28" min={1} max={30} value={r.max_age_days} disabled={!state}
+            onChange={(e) => setR({ ...r, max_age_days: Number(e.target.value) })} />
+        </label>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-3 text-sm2">
+        {Object.entries(VIOLATION_LABEL).map(([k, label]) => (
+          <label key={k} className="flex items-center gap-1.5">
+            <input type="checkbox" disabled={!state} checked={r.offences.includes(k)}
+              onChange={(e) => setR({ ...r, offences: e.target.checked ? [...r.offences, k] : r.offences.filter((x) => x !== k) })} />
+            {label}
+          </label>
+        ))}
+      </div>
+      {state ? (
+        <div className="mt-3 flex gap-2">
+          <button className={r.on ? "btn-secondary" : "btn-primary"} onClick={() => save({ ...r, on: !r.on })}>{r.on ? "Turn off" : "Turn on"}</button>
+          {r.on && <button className="btn-ghost" onClick={() => save(r)}>Save changes</button>}
+        </div>
+      ) : <p className="mt-2 text-xs2 text-muted">Only a state-level administrator can change this.</p>}
+      {msg && <p className="mt-2 text-sm2" role="status">{msg}</p>}
+    </div>
+  );
+}
+
 export function RulesTab() {
   const featuresFn = useCallback(() => adminApi.features(), []);
   const policiesFn = useCallback(() => adminApi.policies(), []);
@@ -339,6 +392,7 @@ export function RulesTab() {
           )}
         </div>
       </div>
+      <CitizenChallansCard />
       {features.data?.map((f) => (
         <div key={f.key} className="card flex items-center justify-between gap-4 p-4">
           <div><div className="font-medium">{f.label}</div><div className="text-sm2 text-muted">{f.description}</div></div>

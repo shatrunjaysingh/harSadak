@@ -161,6 +161,19 @@ export default function ReportPage() {
                 <Send size={15} /> Prepare a warning to the owner
               </button>
               {!v && <p className="mt-1 text-xs2 text-muted">Check the plate first.</p>}
+              {r.challan.turned_on && (
+                <div className="mt-3">
+                  <button className="btn-secondary w-full" disabled={busy || r.challan.problems.length > 0}
+                    onClick={() => act(() => reportsApi.decide(r.id, "challan"))}>
+                    <ShieldCheck size={15} /> Send for a challan
+                  </button>
+                  {r.challan.problems.length > 0 ? (
+                    <ul className="mt-1 list-disc pl-5 text-xs2 text-muted">{r.challan.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+                  ) : (
+                    <p className="mt-1 text-xs2 text-muted">Makes a case that a different officer decides, with the same checks as a camera case.</p>
+                  )}
+                </div>
+              )}
               <div className="mt-4 flex gap-2">
                 <select className="input" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason">
                   <option value="">Not actionable because…</option>
@@ -175,12 +188,15 @@ export default function ReportPage() {
           {r.decided_by && (
             <div className="card p-4 text-sm2">
               <div className="label">Outcome</div>
-              {r.status === "warning_prepared" ? "Warning prepared" : `Not actionable: ${r.reasons[r.reason_code ?? ""] ?? r.reason_code}`} by {r.decided_by} on {when(r.decided_at!)} IST
+              {r.status === "warning_prepared" ? "Warning prepared" : r.status === "sent_for_challan" ? "Sent for a challan" : `Not actionable: ${r.reasons[r.reason_code ?? ""] ?? r.reason_code}`} by {r.decided_by} on {when(r.decided_at!)} IST
+              {r.challan.case && (
+                <div className="mt-2"><Link className="link" href={`/cases/${r.challan.case.id}`}>Case {r.challan.case.number}</Link>: a different officer decides it.</div>
+              )}
               {r.warning && (
                 <>
                   <div className="label mt-3">Message to the owner ({r.warning.number})</div>
                   <p className="rounded-md p-3 text-sm2" style={{ background: "var(--raised)" }}>{r.warning.text}</p>
-                  <p className="mt-1 text-xs2 text-muted">Name and number are filled in only when it is sent. Sending by SMS or WhatsApp comes in the next phase.</p>
+                  <p className="mt-1 text-xs2 text-muted">Name and number are filled in only when it is sent, by SMS or WhatsApp through Indicus.</p>
                 </>
               )}
             </div>

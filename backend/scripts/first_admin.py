@@ -26,16 +26,16 @@ from app.models import Jurisdiction, Officer
 
 async def main(a: argparse.Namespace, password: str) -> None:
     async with SessionLocal() as db:
-        if (await db.execute(select(Officer).where(Officer.role == "admin"))).first():
+        if (await db.execute(select(Officer).where(Officer.role == "state_admin"))).first():
             sys.exit("An administrator exists already: create further accounts from the app.")
         if await db.get(Jurisdiction, a.state) is None:
             db.add(Jurisdiction(path=a.state, name=a.state_name, level="state"))
-        o = Officer(username=a.username, full_name=a.name, designation=a.designation, badge_no=a.badge, role="admin",
+        o = Officer(username=a.username, full_name=a.name, designation=a.designation, badge_no=a.badge, role="state_admin",
                     jurisdiction_path=a.state, password_hash=hash_password(password), must_change_password=True)
         db.add(o)
         await db.flush()
         await audit.record(db, actor_type="system", actor_id="first_admin script", action="officer.created",
-                           record_type="officer", record_id=str(o.id), detail={"role": "admin", "area": a.state})
+                           record_type="officer", record_id=str(o.id), detail={"role": "state_admin", "area": a.state})
         await db.commit()
     print(f"Created {a.username}, administrator for {a.state_name}. Sign in at the web app; you will be asked to "
           "change the password and turn on two-step sign-in.")

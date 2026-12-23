@@ -22,7 +22,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core import audit, crypto, rbac, scope
 from app.core.offences import OFFENCES, REJECT_REASONS
-from app.models import Camera, Case, Challan, Detection, Officer, OfficerDecision, VehicleLookup
+from app.models import (
+    Camera,
+    Case,
+    Challan,
+    CitizenReport,
+    Detection,
+    Officer,
+    OfficerDecision,
+    VehicleLookup,
+)
 from app.services import (
     challan_map,
     challan_pdf,
@@ -214,6 +223,11 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
             raise CaseError("A registration record must be found for the plate before approval.")
         if not vehicle_match_confirmed:
             raise CaseError("Confirm that the vehicle in the evidence matches the registration record.")
+        if case.report_id is not None:
+            from app.services import citizen_challans
+
+            if await citizen_challans.forwarded_by(db, case) == officer.id:
+                raise CaseError("You sent this citizen report for a challan: a different officer must decide it.")
         from app.services import fleet
 
         device = await fleet.device_problem(db, case.camera, case.observed_at)
@@ -273,7 +287,9 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
         map_png=map_png, map_note=map_note, when=frame_clock.of_case(case),
         number=number, case_number=case.number, offence=offence, plate=case.plate or "", record=record,
         record_source=lk.source,
-        camera={"id": cam.id, "name": cam.name, "place": cam.place, "kind": cam.kind,
+        camera={"id": cam.id, "name": cam.name, "kind": cam.kind,
+                # A citizen report: the place the reporter gave, checked against the phone's GPS.
+                "place": (await db.get(CitizenReport, case.report_id)).place if case.report_id else cam.place,
                 "device_approval_ref": cam.device_approval_ref},
         where=where,
         observed_at=case.observed_at,

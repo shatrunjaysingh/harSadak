@@ -272,7 +272,10 @@ export type ReportDetail = Omit<ReportSummary, "frames"> & {
   decided_at: string | null;
   warning: null | { number: string; text: string; delivery: string };
   reasons: Record<string, string>;
+  /** Where the state allows challans from citizen reports: what still stops this one. */
+  challan: { turned_on: boolean; problems: string[]; case: { id: string; number: string } | null };
 };
+export type CitizenChallanRules = { on: boolean; notification_ref: string; offences: string[]; max_age_days: number };
 
 export type PatrolPlan = {
   day: string;
@@ -294,7 +297,7 @@ export const reportsApi = {
       method: "POST",
       body: JSON.stringify({ plate }),
     }),
-  decide: (id: string, decision: "warn" | "not_actionable", reason_code?: string) =>
+  decide: (id: string, decision: "warn" | "challan" | "not_actionable", reason_code?: string) =>
     call<{ status: string; warning: string | null }>(`/reports/${id}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision, reason_code }),
@@ -331,6 +334,7 @@ export const publicApi = {
 export const REPORT_STATUS: Record<string, string> = {
   submitted: "New",
   warning_prepared: "Warning prepared",
+  sent_for_challan: "Sent for a challan",
   not_actionable: "Not actionable",
 };
 
@@ -453,6 +457,9 @@ export const adminApi = {
       method: "PUT",
       body: JSON.stringify({ warning_period_end }),
     }),
+  citizenChallans: () => call<CitizenChallanRules>("/settings/policies/citizen-challans"),
+  setCitizenChallans: (r: CitizenChallanRules) =>
+    call<CitizenChallanRules>("/settings/policies/citizen-challans", { method: "PUT", body: JSON.stringify(r) }),
   areas: () => call<AreaRow[]>("/settings/areas"),
   importBoundaries: (f: File) => upload<{ added: number; updated: number; skipped: number }>("/settings/areas/boundaries", f),
   setArea: (path: string, programme: string, programme_start: string | null) =>
