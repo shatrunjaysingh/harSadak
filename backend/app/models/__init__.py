@@ -1,6 +1,6 @@
 from app.models.audit import AuditEntry
 from app.models.base import Base
-from app.models.camera import Camera, GpsFix, Shift, ShiftMark, Vehicle
+from app.models.camera import Camera, ClockCheck, GpsFix, Shift, ShiftMark, Vehicle
 from app.models.case import Case, Challan, Detection, OfficerDecision, VehicleLookup
 from app.models.evidence import EvidenceFile
 from app.models.jurisdiction import Jurisdiction
@@ -22,6 +22,7 @@ __all__ = [
     "Detection",
     "EvidenceFile",
     "FeatureSetting",
+    "ClockCheck",
     "GpsFix",
     "Integration",
     "Jurisdiction",

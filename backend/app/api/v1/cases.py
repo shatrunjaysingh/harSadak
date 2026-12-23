@@ -62,6 +62,7 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
         "flags": document_flags(lk.vehicle if lk and lk.found else None, c.observed_at.date().isoformat()),
         "camera": {"id": c.camera.id, "name": c.camera.name, "place": c.camera.place, "kind": c.camera.kind,
                    "device_approval_ref": c.camera.device_approval_ref},
+        "recorded_on_duty": await _on_duty(db, c),
         "offence": {"label": o.label, "label_hi": o.label_hi, "section": o.section, "fine_inr": o.fine_inr},
         "evidence_hashes": cases.evidence_hashes(c),
         "ai_check": c.ai_check,
@@ -88,6 +89,21 @@ async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer
         "history": [{"seq": e.seq, "at": e.at.isoformat(), "action": e.action, "actor_type": e.actor_type,
                      "detail": {k: e.detail[k] for k in HISTORY_FIELDS if k in e.detail}} for e in history],
     }
+
+
+async def _on_duty(db: DbSession, c: Case) -> dict[str, Any] | None:
+    """Who wore the body camera, or crewed the vehicle, when this was recorded."""
+    from app.models import Officer, Shift
+
+    if c.shift_id is None:
+        return None
+    s = await db.get(Shift, c.shift_id)
+    o = await db.get(Officer, s.officer_id) if s else None
+    if s is None or o is None:
+        return None
+    return {"officer": o.full_name, "designation": o.designation, "badge_no": o.badge_no,
+            "vehicle_id": s.vehicle_id, "bodycam_id": s.bodycam_id, "started_at": s.started_at.isoformat(),
+            "ended_at": s.ended_at.isoformat() if s.ended_at else None}
 
 
 async def vehicle_history(db: DbSession, c: Case) -> dict[str, int] | None:

@@ -55,8 +55,10 @@ def main() -> None:
     ap.add_argument("--gps", type=Path, help="mobile cameras: the GPS log (CSV or GPX) recorded with the video")
     ap.add_argument("--helmet-candidates", type=int, default=0, metavar="PER_MINUTE",
                     help="with no helmet model: send up to N two-wheelers a minute for the AI second look (each costs a model call)")
-    ap.add_argument("--clock-source", choices=("receiver", "camera_file", "camera_name"),
+    ap.add_argument("--clock-source", choices=("receiver", "camera_file", "camera_name", "camera_checked"),
                     help="whose clock gave the time (default: receiver with a .times file, else camera_file)")
+    ap.add_argument("--clock-check", help="camera_checked: the time-code check, as JSON (offset_ms, checked_at, method); "
+                                          "--start is already corrected by it")
     ap.add_argument("--no-video", action="store_true", help="do not write the annotated video (live use)")
     a = ap.parse_args()
 
@@ -115,7 +117,9 @@ def main() -> None:
                 if track and fix is None:
                     print(f"  (no GPS reading within 2 s of frame {v.frame_index}: its case cannot become a challan)")
                 if a.post:
-                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix, clock.stamp())
+                    stamp = ({"source": "camera_checked", **json.loads(a.clock_check)} if a.clock_check
+                             else clock.stamp())
+                    rec["case"] = ingest.post(base, token, camera_id, v, at, a.video.name, versions, fix, stamp)
                 violations.append(rec)
                 print(f"  {v.violation:14s} track {v.track_id:4d}  conf {v.confidence:.2f}  frame {v.frame_index}"
                       + (f"  -> case {rec['case']['case_number']}" if a.post else ""))

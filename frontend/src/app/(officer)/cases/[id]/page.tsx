@@ -192,8 +192,15 @@ function TimeCard({ c }: { c: CaseDetail }) {
         </span>
       </div>
       <div className="text-sm2">{when(c.observed_at)}</div>
+      {c.recorded_on_duty && (
+        <div className="mt-1 text-sm2">
+          {c.recorded_on_duty.bodycam_id ? "Worn by" : "Vehicle crewed by"} {c.recorded_on_duty.officer}, {c.recorded_on_duty.designation} ({c.recorded_on_duty.badge_no})
+        </div>
+      )}
       <div className="mt-1 text-sm2 text-muted">
-        {ok && t.offset_ms != null
+        {t.source === "camera_checked" && t.status === "ok"
+          ? <>From the camera&apos;s own clock, corrected by {(Math.abs(t.offset_ms ?? 0) / 1000).toFixed(1)} s using the time code it filmed from the duty phone.</>
+          : ok && t.offset_ms != null
           ? <>From the {clockName}, {Math.abs(t.offset_ms) < 1000 ? `${Math.round(Math.abs(t.offset_ms))} ms` : `${(Math.abs(t.offset_ms) / 1000).toFixed(1)} s`} {t.offset_ms > 0 ? "ahead of" : "behind"} {t.ntp_server}.</>
           : t.problem}
       </div>

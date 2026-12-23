@@ -75,7 +75,7 @@ export type Accuracy = {
 export type TimeSource = {
   status: "ok" | "drift" | "unknown" | "bad";
   problem?: string;
-  source?: "receiver" | "camera_file" | "camera_name" | null;
+  source?: "receiver" | "camera_file" | "camera_name" | "camera_checked" | null;
   ntp_server?: string | null;
   offset_ms?: number | null;
   checked_at?: string | null;
@@ -137,6 +137,9 @@ export type CameraRow = {
 export type CaseDetail = Omit<CaseSummary, "detections"> & {
   detections: Detection[];
   camera: { id: string; name: string; place: string; kind: string; device_approval_ref: string | null };
+  /** For a body camera or a patrol vehicle's camera: who was on duty with it. */
+  recorded_on_duty?: { officer: string; designation: string; badge_no: string; vehicle_id: string | null;
+    bodycam_id: string | null; started_at: string; ended_at: string | null } | null;
   offence: { label: string; label_hi: string; section: string; fine_inr: number };
   evidence_hashes: string[];
   location: CaseLocation;

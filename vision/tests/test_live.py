@@ -68,3 +68,45 @@ def test_files_still_being_written_wait(tmp_path):
     done.with_suffix(".times").write_text("1798000000000\n")
     assert live.ready(tmp_path, set()) == [done]      # the recorder renames only when complete
     assert live.ready(tmp_path, {done.name}) == []
+
+
+def test_the_time_code_is_found_in_a_docked_video_and_sent_for_checking(tmp_path, monkeypatch):
+    """A body camera films the duty phone's code a few seconds in: it is found, and the
+    camera's own time for that frame goes to the server with it."""
+    from datetime import UTC, datetime, timedelta
+
+    import cv2
+    import numpy as np
+
+    from pipeline import live
+
+    code = "HS1.1797987180400.3fa9c01b22de"
+    qr = cv2.resize(cv2.QRCodeEncoder.create().encode(code), (240, 240), interpolation=cv2.INTER_NEAREST)
+    video = tmp_path / "BC1_20261222_100000.mp4"
+    out = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 10, (640, 480))
+    for i in range(60):
+        frame = np.full((480, 640, 3), 90, np.uint8)
+        if i >= 30:  # from 3 s in
+            frame[120:360, 200:440] = cv2.cvtColor(qr, cv2.COLOR_GRAY2BGR)
+        out.write(frame)
+    out.release()
+
+    sent = {}
+
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"offset_ms": 4200.0, "standard_time": "2026-12-22T04:30:00+00:00"}
+
+    def post(url, json=None, **_):
+        sent.update(url=url, body=json)
+        return Reply()
+
+    monkeypatch.setattr(live.httpx, "post", post)
+    started = datetime(2026, 12, 22, 4, 30, tzinfo=UTC)
+    got = live.time_code_in(video, started, "BC-1")
+    assert got == {"offset_ms": 4200.0, "checked_at": "2026-12-22T04:30:00+00:00", "method": "time_code"}
+    assert sent["url"].endswith("/api/v1/ingest/clock-check") and sent["body"]["code"] == code
+    seen_at = datetime.fromisoformat(sent["body"]["camera_time"])
+    assert timedelta(seconds=2.9) <= seen_at - started <= timedelta(seconds=3.4)

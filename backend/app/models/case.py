@@ -27,6 +27,9 @@ class Case(Base):
     #: not change who can see old cases.
     jurisdiction_path: Mapped[str] = mapped_column(String(64), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    #: For a body camera or a patrol vehicle's camera: the duty shift it was recorded on,
+    #: so the officer who wore it (or crewed the vehicle) is known and can be a witness.
+    shift_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("shifts.id"), nullable=True, index=True)
     #: needs_plate → ready_for_review → approved / rejected / more_evidence → challan_issued
     status: Mapped[str] = mapped_column(String(24), default="needs_plate", index=True)
     confidence: Mapped[float] = mapped_column(Float)

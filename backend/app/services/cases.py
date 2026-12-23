@@ -122,6 +122,11 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes) -> tuple[C
                     # A helmet candidate waits for the AI second look before any officer sees it.
                     status="ai_pending" if d.violation == "no_helmet" and (d.extra or {}).get("candidate")
                     else "needs_plate")
+        if camera.kind in location.MOBILE:
+            from app.services import fleet
+
+            shift = await fleet.shift_for(db, camera, d.observed_at)
+            case.shift_id = shift.id if shift else None
         db.add(case)
         await db.flush()
     else:

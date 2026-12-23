@@ -114,6 +114,26 @@ class ShiftMark(Base):
     note: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
+class ClockCheck(Base):
+    """A camera's clock measured against standard time. For cameras that record to a
+    memory card (body cameras, dashcams copied at the depot), whose clocks drift: the
+    camera films the signed time code on the duty phone, and the vision service reads
+    it from the video. The offset is applied to that camera's files until the next check."""
+
+    __tablename__ = "clock_checks"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"), index=True)
+    shift_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("shifts.id"), nullable=True)
+    method: Mapped[str] = mapped_column(String(16))  # time_code
+    #: camera − standard time, in milliseconds.
+    offset_ms: Mapped[float] = mapped_column(Float)
+    standard_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    camera_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_file: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class GpsFix(Base):
     """A live GPS reading: from a patrol vehicle (shared by all its cameras) or a single
     mobile camera's own device."""

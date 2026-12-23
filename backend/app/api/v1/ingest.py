@@ -3,13 +3,14 @@ approve one."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import DbSession, ingest_service
+from app.core import audit
 from app.models import Camera
 from app.services import cases, image_check, live
 
@@ -104,6 +105,43 @@ async def snapshot(db: DbSession, _: Annotated[str, Depends(ingest_service)], ca
     save_snapshot(camera, data, "camera")
     await db.commit()
     return {"ok": "saved"}
+
+
+class ClockCheckIn(BaseModel):
+    camera_id: str
+    code: str = Field(max_length=80)
+    #: What the camera's own clock said for the frame the code was read from.
+    camera_time: datetime
+    source_file: str | None = Field(None, max_length=200)
+
+
+@router.post("/clock-check")
+async def clock_check(body: ClockCheckIn, db: DbSession, _: Annotated[str, Depends(ingest_service)]) -> dict[str, Any]:
+    """The vision service read a time code in a camera's video: record the camera's offset."""
+    from app.models import ClockCheck
+    from app.services import clock_code, fleet
+
+    camera = await db.get(Camera, body.camera_id)
+    if camera is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown camera.")
+    standard = clock_code.read(body.code)
+    if standard is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Not a genuine time code.")
+    cam_t = body.camera_time if body.camera_time.tzinfo else body.camera_time.replace(tzinfo=UTC)
+    offset = (cam_t - standard).total_seconds() * 1000
+    if abs(offset) > 2 * 86400 * 1000:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The camera's clock is days out: set it before use.")
+    shift = await fleet.shift_for(db, camera, standard)
+    row = ClockCheck(camera_id=camera.id, shift_id=shift.id if shift else None, method="time_code",
+                     offset_ms=round(offset, 1), standard_time=standard, camera_time=cam_t,
+                     source_file=(body.source_file or "")[:200] or None, checked_at=datetime.now(UTC))
+    db.add(row)
+    await audit.record(db, actor_type="service", actor_id="vision", action="camera.clock_checked",
+                       record_type="camera", record_id=camera.id,
+                       detail={"camera": camera.id, "offset_ms": row.offset_ms, "method": "time_code",
+                               "standard_time": standard.isoformat()})
+    await db.commit()
+    return {"offset_ms": row.offset_ms, "standard_time": standard.isoformat()}
 
 
 @router.post("/detections", status_code=201)

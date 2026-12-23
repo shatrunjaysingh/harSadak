@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Camera, PatrolSite, Vehicle
+from app.models import Camera, PatrolSite, Shift, Vehicle
 from app.services import patrol
 
 IST = timedelta(hours=5, minutes=30)
@@ -26,9 +26,27 @@ def _ist_day(at: datetime) -> date:
     return (at.astimezone(UTC) + IST).date()
 
 
+async def shift_for(db: AsyncSession, camera: Camera, at: datetime) -> Shift | None:
+    """The duty shift a body camera or a patrol vehicle's camera was recorded on."""
+    if camera.kind == "bodycam":
+        who = Shift.bodycam_id == camera.id
+    elif camera.vehicle_id:
+        who = Shift.vehicle_id == camera.vehicle_id
+    else:
+        return None
+    slack = timedelta(minutes=2)
+    return (await db.execute(
+        select(Shift).where(who, Shift.started_at <= at + slack,
+                            (Shift.ended_at.is_(None)) | (Shift.ended_at >= at - slack))
+        .order_by(Shift.started_at.desc()).limit(1))).scalar_one_or_none()
+
+
 async def device_problem(db: AsyncSession, camera: Camera, observed_at: datetime) -> str | None:
     """Why a frame from this device cannot become a challan, or None."""
     day = _ist_day(observed_at)
+    if camera.kind == "bodycam" and await shift_for(db, camera, observed_at) is None:
+        return ("No duty shift was open for this body camera when it recorded this, so nobody can say who wore it. "
+                "Officers start a shift with the body camera's number on the On duty page.")
     if camera.kind == "citizen":
         return "A citizen's phone is not an approved device: warnings only."
     if camera.device_approval_expires and day > camera.device_approval_expires:

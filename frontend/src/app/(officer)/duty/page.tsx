@@ -42,7 +42,8 @@ export default function DutyPage() {
   }, []);
   useEffect(() => { load(); clockOffset().then(setOffset); }, [load]);
 
-  // On duty: position every second, sent every 10 s; marks kept until the network takes them.
+  // On duty: position every second, sent every 10 s (for the vehicle, or on foot for the body
+  // camera being worn); marks kept until the network takes them.
   useEffect(() => {
     if (!duty) return;
     let lock: WakeLockSentinel | null = null;
@@ -55,7 +56,7 @@ export default function DutyPage() {
           heading_deg: p.coords.heading != null && !Number.isNaN(p.coords.heading) ? p.coords.heading : null,
         };
         setLast(fix);
-        if (duty.vehicle) {
+        if (duty.vehicle || duty.bodycam_id) {
           queue.current.push(fix);
           if (queue.current.length > MAX_QUEUE) queue.current.splice(0, queue.current.length - MAX_QUEUE);
           setQueued(queue.current.length);
@@ -66,7 +67,7 @@ export default function DutyPage() {
     ) : null;
     const send = setInterval(async () => {
       const batch = queue.current.slice(0, 600);
-      if (batch.length && duty.vehicle) {
+      if (batch.length && (duty.vehicle || duty.bodycam_id)) {
         try {
           const r = await fleetApi.gps(batch);
           queue.current.splice(0, batch.length);
@@ -212,13 +213,43 @@ export default function DutyPage() {
           <span className={good ? "badge-success" : "badge-warning"}>{!last ? "Waiting for GPS" : good ? "GPS good" : "GPS weak"}</span>
           {last && <span className="text-muted">±{Math.round(last.accuracy_m ?? 0)} m{last.speed_kmh != null && ` · ${Math.round(last.speed_kmh)} km/h`}</span>}
         </div>
-        {duty.vehicle && <div className="text-muted">Position sent {sent}{queued > 0 && ` · ${queued} waiting for the network`}</div>}
+        {(duty.vehicle || duty.bodycam_id) && <div className="text-muted">Position sent {sent}{queued > 0 && ` · ${queued} waiting for the network`}</div>}
         <div className="text-muted">{clockText}</div>
         {!good && last && duty.vehicle && <p className="text-xs2 text-muted">The cameras&apos; evidence needs the vehicle within 30 m. Keep the phone on the dashboard where it sees the sky.</p>}
         {problem && <p className="text-danger" role="alert">{problem}</p>}
       </div>
 
+      <ClockCode />
+
       <button className="btn-secondary w-full" onClick={end} disabled={busy}><Power size={16} /> End shift</button>
+    </div>
+  );
+}
+
+/** A signed time code for the body camera or dashcam to film: its clock is then known to within a second. */
+function ClockCode() {
+  const [open, setOpen] = useState(false);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const t = setInterval(() => setN((x) => x + 1), 500);
+    return () => clearInterval(t);
+  }, [open]);
+  if (!open) {
+    return (
+      <div className="card p-4 text-sm2">
+        <div className="label">Camera clock</div>
+        <p className="text-muted">At the start of the shift, film this code with the body camera or dashcam for 5 seconds. The camera&apos;s clock is then known to within a second.</p>
+        <button className="btn-secondary mt-2 w-full" onClick={() => setOpen(true)}>Show the time code</button>
+      </div>
+    );
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-white p-6" onClick={() => setOpen(false)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/api/v1/fleet/duty/time-code?n=${n}`} alt="Time code for the camera to film" className="w-full max-w-sm" style={{ imageRendering: "pixelated" }} />
+      <p className="text-center text-sm2">Point the camera at this for 5 seconds, close enough that the code fills a quarter of its picture.</p>
+      <p className="text-xs2 text-muted">Tap anywhere to close.</p>
     </div>
   );
 }

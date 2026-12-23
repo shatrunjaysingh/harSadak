@@ -249,9 +249,22 @@ def process(folder: Path, args, status: Status) -> None:
             continue
         video = files[0]
         started, source = start_time(video)
+        check_note = ""
+        if source != "receiver":
+            # A memory-card camera keeps its own time: look for the duty phone's time code.
+            found = time_code_in(video, started, args.camera_id)
+            if found:
+                state["clock_check"] = found
+                check_note = f" clock checked: camera {found['offset_ms']:+.0f} ms"
+            chk = state.get("clock_check")
+            if chk and abs((started - datetime.fromisoformat(chk["checked_at"])).total_seconds()) < CHECK_VALID_S:
+                started = started - timedelta(milliseconds=chk["offset_ms"])
+                source = "camera_checked"
         gps = _gps_for(video, args.gps_dir)
         cmd = [sys.executable, "-m", "pipeline.run", str(video), "--camera", args.camera, "--post", "--no-video",
                "--per-second", str(args.per_second), "--start", started.isoformat(), "--clock-source", source]
+        if source == "camera_checked":
+            cmd += ["--clock-check", json.dumps({k: state["clock_check"][k] for k in ("offset_ms", "checked_at", "method")})]
         if args.tiles:
             cmd += ["--tiles", str(args.tiles)]
         if gps:
@@ -264,7 +277,7 @@ def process(folder: Path, args, status: Status) -> None:
             state["done"][video.name] = {"error": True, "at": datetime.now(UTC).isoformat(timespec="seconds")}
         else:
             state["done"][video.name] = {"cases": found, "seconds": round(time.time() - t0)}
-            print(f"[{datetime.now(IST):%H:%M}] {video.name}: {found} case(s) in {time.time() - t0:.0f} s", flush=True)
+            print(f"[{datetime.now(IST):%H:%M}] {video.name}: {found} case(s) in {time.time() - t0:.0f} s{check_note}", flush=True)
         status.last_file = video.name
         state_file.write_text(json.dumps(state, indent=1))
         snapshot(video, args.camera_id)
@@ -302,6 +315,56 @@ def _tidy(video: Path, found: int, keep: Path, args) -> None:
         for old in keep.iterdir():
             if old.stat().st_mtime < cutoff:
                 old.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- the camera's clock
+
+#: A time-code check corrects this camera's files recorded within 16 hours of it (a shift).
+CHECK_VALID_S = 16 * 3600
+CODE_SCAN_S = 45
+
+
+def time_code_in(video: Path, started: datetime, camera_id: str) -> dict | None:
+    """Looks in the first 45 seconds for the duty phone's signed time code (HS1.<ms>.<sig>).
+    If found, the server checks the signature and records the camera's offset."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        return None
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25
+    step = max(1, round(fps / 3))
+    qr = cv2.QRCodeDetector()
+    i, found = 0, None
+    try:
+        while i / fps <= CODE_SCAN_S:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if i % step == 0:
+                text, _, _ = qr.detectAndDecode(frame)
+                if text.startswith("HS1."):
+                    found = (text, started + timedelta(seconds=i / fps))
+                    break
+            i += 1
+    finally:
+        cap.release()
+    if not found:
+        return None
+    base = os.environ.get("INGEST_URL", "http://localhost:8010")
+    token = os.environ.get("INGEST_TOKEN", "dev-ingest-token")
+    try:
+        r = httpx.post(f"{base}/api/v1/ingest/clock-check", headers={"Authorization": f"Bearer {token}"}, timeout=15,
+                       json={"camera_id": camera_id, "code": found[0], "camera_time": found[1].isoformat(),
+                             "source_file": video.name})
+        if r.status_code != 200:
+            print(f"time code refused: {r.status_code} {r.text[:120]}", file=sys.stderr, flush=True)
+            return None
+        got = r.json()
+    except httpx.HTTPError as e:
+        print(f"time code not checked: {type(e).__name__}", file=sys.stderr, flush=True)
+        return None
+    return {"offset_ms": got["offset_ms"], "checked_at": got["standard_time"], "method": "time_code"}
 
 
 # ---------------------------------------------------------------- the snapshot

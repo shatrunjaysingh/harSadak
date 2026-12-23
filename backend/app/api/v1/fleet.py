@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -304,6 +304,18 @@ async def start_duty(body: StartIn, db: DbSession, officer: CurrentOfficer) -> d
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That vehicle is not in service.")
     if v is None and not (body.bodycam_id or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose a vehicle, or give your body camera's number.")
+    bodycam = None
+    if (body.bodycam_id or "").strip():
+        bodycam = await db.get(Camera, body.bodycam_id.strip().upper())
+        if bodycam is None or bodycam.kind != "bodycam" or not (
+                scope.covers(officer.jurisdiction_path, bodycam.jurisdiction_path)
+                or scope.covers(bodycam.jurisdiction_path, officer.jurisdiction_path)):
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No body camera with that number in your area. Check the number on its label.")
+        worn = (await db.execute(select(Shift).where(Shift.bodycam_id == bodycam.id, Shift.ended_at.is_(None),
+                                                     Shift.started_at > datetime.now(UTC) - MAX_SHIFT))).scalars().first()
+        if worn:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Someone else is on duty with that body camera.")
     if v is not None:
         busy = (await db.execute(select(Shift).where(Shift.vehicle_id == v.id, Shift.ended_at.is_(None),
                                                      Shift.started_at > datetime.now(UTC) - MAX_SHIFT))).scalars().first()
@@ -314,7 +326,7 @@ async def start_duty(body: StartIn, db: DbSession, officer: CurrentOfficer) -> d
     s = Shift(id=uuid.uuid4(), officer_id=officer.id, vehicle_id=v.id if v else None,
               jurisdiction_path=v.jurisdiction_path if v else officer.jurisdiction_path, assignment=plan,
               started_at=datetime.now(UTC), phone_clock_offset_ms=body.clock_offset_ms,
-              bodycam_id=(body.bodycam_id or "").strip() or None)
+              bodycam_id=bodycam.id if bodycam else None)
     db.add(s)
     await audit.record(db, **_audit(officer, "duty.started", "shift", str(s.id), vehicle=v.id if v else None,
                                     bodycam=s.bodycam_id, phone_clock_offset_ms=body.clock_offset_ms,
@@ -352,12 +364,26 @@ class GpsIn(BaseModel):
 
 @router.post("/duty/gps", dependencies=DUTY)
 async def duty_gps(body: GpsIn, db: DbSession, officer: CurrentOfficer) -> dict[str, int]:
-    """The crew phone's GPS: for the vehicle, so all its cameras share it."""
+    """The duty phone's GPS: for the vehicle, so all its cameras share it; or, on foot,
+    for the body camera the officer is wearing."""
     s = await _open_shift(db, officer)
-    if s is None or s.vehicle_id is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Start a shift with a vehicle first.")
-    v = await db.get(Vehicle, s.vehicle_id)
-    return {"stored": await live.store_fixes(db, None, body.fixes, f"officer:{officer.id}", vehicle=v)}
+    if s is None or (s.vehicle_id is None and s.bodycam_id is None):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Start a shift with a vehicle or a body camera first.")
+    if s.vehicle_id:
+        v = await db.get(Vehicle, s.vehicle_id)
+        return {"stored": await live.store_fixes(db, None, body.fixes, f"officer:{officer.id}", vehicle=v)}
+    cam = await db.get(Camera, s.bodycam_id)
+    return {"stored": await live.store_fixes(db, cam, body.fixes, f"officer:{officer.id}")}
+
+
+@router.get("/duty/time-code", dependencies=DUTY)
+async def time_code(db: DbSession, officer: CurrentOfficer) -> Response:
+    """The signed time code the body camera or dashcam films to check its clock (PNG)."""
+    from app.services import clock_code
+
+    if await _open_shift(db, officer) is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Start your shift first.")
+    return Response(clock_code.png(clock_code.make()), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/duty/end", dependencies=DUTY)
