@@ -31,6 +31,13 @@ class Settings(BaseSettings):
 
     # --- Datastores ---
     database_url: str = "postgresql+asyncpg://localhost:5432/traffic"
+    #: Connections to the database. The load test (scripts/load_test.py) ran out at 5 + 10.
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    #: Camera detections handled at once. More wait up to INGEST_WAIT_S, then get 503 and
+    #: the camera sends again later: officers' screens always keep connections.
+    ingest_concurrency: int = 8
+    ingest_wait_s: float = 2.0
     #: Evidence files, named by their SHA-256. Write-once.
     evidence_dir: Path = Path("var/evidence")
     #: The latest still of each camera (faces blurred), for drawing lanes. Replaced, not kept.

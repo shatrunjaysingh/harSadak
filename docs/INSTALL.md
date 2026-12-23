@@ -69,6 +69,48 @@ mobile. Administration → Rules shows the checks.
 Personal data is removed on the periods set under Administration → Rules (DPDP Act).
 Removed files stay in the backups until those age out (14 days).
 
+## How much it carries (load test)
+
+`backend/scripts/load_test.py` drives a running API with many cameras sending
+detections and officers reviewing (sign in, list, open a case, look at its frame). It
+refuses any database whose name lacks "load". Run it against a scratch database before
+sizing a server, and again on the state's server before go-live.
+
+**Measured 23 Dec 2026.** Everything ran on one development laptop: a 4-core Intel Mac,
+one API process, Postgres, and the load generator.
+
+| Cameras (6 detections a minute each) | Stored per second | Officers: open a case, median / 95% | Problems |
+|---|---|---|---|
+| 60, with 10 officers | 5.5 (all) | 23 / 119 ms | none |
+| 200, with 30 officers | 17 | 48 / 729 ms | 40 camera sends told "busy" and sent again |
+| 400, with 30 officers | 23 (the most this laptop stores) | 126 / 908 ms | 647 told "busy"; officers unaffected |
+
+Six detections a minute from every camera is far above a real junction's rate (a few an
+hour to a few a minute). One such machine therefore carries a few hundred cameras with
+room to spare. Above what it can store, cameras are told "busy, send again in 10 s" at
+once (`INGEST_CONCURRENCY`, default 8), and the camera software sends again for about 2
+minutes. This keeps database connections free for officers' screens.
+
+Storage was about 190 KB per detection for a 1280 x 720 frame, mostly the picture. A
+camera sending one detection a minute needs about 0.27 GB a day, or about 100 GB a year
+before the retention rules remove rejected cases.
+
+What the first run found and fixed:
+- A single lock held every camera upload in one queue, including writing the frame to
+  disk. There is now one lock per vehicle track, and case numbers come from a sequence.
+  Challan numbers are still gapless.
+- An overload once held every database connection for 30 s, so officers' screens
+  failed. Uploads are now gated, and the pool is set with `DB_POOL_SIZE` and
+  `DB_MAX_OVERFLOW`.
+- Password checks blocked the whole server. They now run off the main loop.
+
+Signing in is slow on purpose (scrypt): about 1 s on this laptop, and 4–9 s when 30
+officers sign in in the same second at full load.
+
+The API runs as one process, because its background tasks (message sending, retention,
+health) must not run twice. Past one machine's worth of cameras, those tasks would have
+to move to their own service first.
+
 ## Not done by the installer
 
 - TLS certificates, the firewall, the state's single sign-on.

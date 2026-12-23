@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, Sequence, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, utcnow
@@ -14,6 +14,12 @@ from app.models.officer import Officer
 
 # Relationships load eagerly ("selectin"): the app is async, and a lazy load outside
 # an awaited query would fail. Cases are small, so loading their parts is cheap.
+
+
+#: Case numbers come from a sequence, not a count: no lock across cameras. A detection
+#: that fails after taking a number leaves a gap; case numbers are internal. Challan
+#: numbers stay gapless (counted under a lock: officers issue them one at a time).
+CASE_NUMBERS = Sequence("case_number_seq", metadata=Base.metadata)
 
 
 class Case(Base):

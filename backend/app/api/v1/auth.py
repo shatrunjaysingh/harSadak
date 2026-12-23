@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections import defaultdict
@@ -68,7 +69,7 @@ async def login(body: LoginIn, response: Response, db: DbSession) -> dict[str, A
     now = time.monotonic()
     _limited(name)
     officer = (await db.execute(select(Officer).where(Officer.username == name))).scalar_one_or_none()
-    if officer is None or not officer.active or not check_password(body.password, officer.password_hash):
+    if officer is None or not officer.active or not await asyncio.to_thread(check_password, body.password, officer.password_hash):
         _FAILS[name].append(now)
         await audit.record(db, actor_type="system", actor_id="auth", action="officer.login_failed",
                            record_type="officer", record_id=name)
@@ -189,7 +190,7 @@ class DisableIn(BaseModel):
 async def two_step_disable(body: DisableIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
     if await _required(db):
         raise HTTPException(status.HTTP_409_CONFLICT, "Two-step sign-in is required here; it cannot be switched off.")
-    if not check_password(body.password, officer.password_hash):
+    if not await asyncio.to_thread(check_password, body.password, officer.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your password is wrong.")
     officer.totp_enabled, officer.totp_secret_encrypted, officer.recovery_codes = False, None, None
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="officer.two_step_disabled",
@@ -217,15 +218,15 @@ class PasswordIn(BaseModel):
 @router.post("/password")
 async def change_password(body: PasswordIn, response: Response, db: DbSession,
                           officer: CurrentOfficer) -> dict[str, Any]:
-    if not check_password(body.current, officer.password_hash):
+    if not await asyncio.to_thread(check_password, body.current, officer.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your current password is wrong.")
     try:
         check_strength(body.new, officer.username)
     except PasswordError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
-    if check_password(body.new, officer.password_hash):
+    if await asyncio.to_thread(check_password, body.new, officer.password_hash):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose a password you have not used here.")
-    officer.password_hash = hash_password(body.new)
+    officer.password_hash = await asyncio.to_thread(hash_password, body.new)
     officer.must_change_password = False
     officer.session_version += 1  # every other session of this account ends
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="officer.password_changed",

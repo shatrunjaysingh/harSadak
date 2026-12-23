@@ -3,6 +3,8 @@ approve one."""
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -10,11 +12,33 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import DbSession, ingest_service
+from app.config import settings
 from app.core import audit
 from app.models import Camera
 from app.services import cases, image_check, live
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
+
+_gate: asyncio.Semaphore | None = None
+
+
+@asynccontextmanager
+async def _one_of_few():
+    """Lets INGEST_CONCURRENCY detections in at a time. When cameras send more than the
+    server can store, the rest are told at once to come back (503, Retry-After) instead
+    of queuing until every database connection is held and officers' screens stall."""
+    global _gate
+    if _gate is None:
+        _gate = asyncio.Semaphore(settings.ingest_concurrency)
+    try:
+        await asyncio.wait_for(_gate.acquire(), settings.ingest_wait_s)
+    except TimeoutError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Busy: send this detection again shortly.",
+                            headers={"Retry-After": "10"})
+    try:
+        yield
+    finally:
+        _gate.release()
 MAX_FRAME = 15 * 1024 * 1024
 
 
@@ -169,7 +193,8 @@ async def ingest_detection(
         crop = await plate_crop.read()
         if plate_crop.content_type != "image/jpeg" or len(crop) > 300_000:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The plate crop must be a JPEG under 300 KB.")
-    case, created = await cases.ingest(db, cases.DetectionIn(**m.model_dump()), data, crop)
+    async with _one_of_few():
+        case, created = await cases.ingest(db, cases.DetectionIn(**m.model_dump()), data, crop)
     if created:
         # After the response: a slow model never holds up the camera software.
         background.add_task(image_check.check_in_background, case.id)

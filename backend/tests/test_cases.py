@@ -178,3 +178,15 @@ async def test_tampering_is_detected(world):
         await db.rollback()  # put everything back, trigger included
     async with SessionLocal() as db:
         assert (await audit.verify_chain(db)).ok
+
+
+async def test_simultaneous_detections_of_one_vehicle_make_one_case_and_numbers_stay_unique(client, world):
+    import asyncio
+
+    from tests.conftest import ingest
+
+    same = await asyncio.gather(*(ingest(client, world["cam1"], track="race1", seed=700 + i) for i in range(6)))
+    assert len({r["case_id"] for r in same}) == 1 and sum(r["created"] for r in same) == 1
+    many = await asyncio.gather(*(ingest(client, world["cam2"], track=f"race-{i}", seed=720 + i) for i in range(8)))
+    numbers = [r["case_number"] for r in many]
+    assert len(set(numbers)) == 8

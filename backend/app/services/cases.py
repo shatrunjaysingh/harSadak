@@ -32,6 +32,7 @@ from app.models import (
     OfficerDecision,
     VehicleLookup,
 )
+from app.models.case import CASE_NUMBERS
 from app.services import (
     challan_map,
     challan_pdf,
@@ -78,7 +79,10 @@ async def _lock_numbers(db: AsyncSession) -> None:
 
 
 async def _next_number(db: AsyncSession, model: Any, prefix: str) -> str:
-    n = (await db.execute(select(func.count()).select_from(model))).scalar_one() + 1
+    if model is Case:
+        n = (await db.execute(select(CASE_NUMBERS.next_value()))).scalar_one()
+    else:  # challans: gapless, under _lock_numbers
+        n = (await db.execute(select(func.count()).select_from(model))).scalar_one() + 1
     return f"{prefix}-{datetime.now(UTC).year}-{n:06d}"
 
 
@@ -110,8 +114,11 @@ async def ingest(db: AsyncSession, d: DetectionIn, frame_jpeg: bytes,
     camera = await db.get(Camera, d.camera_id)
     if camera is None:
         raise CaseError(f"Unknown camera: {d.camera_id}")
-    await _lock_numbers(db)
+    # The file first, outside any lock. Then one lock per vehicle track only, so two
+    # detections of the same vehicle never make two cases, and cameras never wait on each other.
     frame = await evidence_store.store(db, frame_jpeg, kind="frame", mime="image/jpeg")
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+                     {"k": f"{d.camera_id}|{d.track_id}|{d.violation}|{d.source_video}"})
     gps = d.gps
     if gps is None and camera.kind in location.MOBILE:  # a vehicle's phone streams GPS to us live
         from app.services import live

@@ -110,3 +110,33 @@ def test_the_time_code_is_found_in_a_docked_video_and_sent_for_checking(tmp_path
     assert sent["url"].endswith("/api/v1/ingest/clock-check") and sent["body"]["code"] == code
     seen_at = datetime.fromisoformat(sent["body"]["camera_time"])
     assert timedelta(seconds=2.9) <= seen_at - started <= timedelta(seconds=3.4)
+
+
+def test_a_busy_server_gets_the_detection_again_and_a_bad_one_is_not_retried():
+    import httpx
+    import pytest
+
+    from pipeline.ingest import send
+
+    req = httpx.Request("POST", "http://x/api/v1/ingest/detections")
+    answers = [httpx.Response(503, headers={"Retry-After": "10"}, request=req), httpx.ConnectError("down", request=req),
+               httpx.Response(201, json={"case_number": "HS-1"}, request=req)]
+    waits = []
+
+    def do():
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    assert send(do, sleep=waits.append) == {"case_number": "HS-1"}
+    assert waits == [10, 5]  # Retry-After honoured, then the normal backoff
+    calls = []
+
+    def bad():
+        calls.append(1)
+        return httpx.Response(422, request=req)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        send(bad, sleep=lambda s: None)
+    assert len(calls) == 1
