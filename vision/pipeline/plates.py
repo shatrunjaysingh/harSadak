@@ -65,9 +65,23 @@ def _shape(s: str, kinds: str) -> tuple[str, int] | None:
     return "".join(out), swaps
 
 
+#: A wide letter the reader splits into strokes, at the start of a plate only: "11H49BE"
+#: on a real two-wheeler's top line was "MH49BE". Counted as one correction.
+SPLIT_LETTERS = {"11": "M", "IN": "M", "VV": "W"}
+
+
 def fix(raw: str, confidence: float = 1.0) -> Read | None:
     """The most likely valid Indian plate for an OCR read, or None."""
     s = "".join(ch for ch in raw.upper() if ch.isalnum())
+    plain = _fix(s, confidence)
+    if s[:2] in SPLIT_LETTERS:
+        joined = _fix(SPLIT_LETTERS[s[:2]] + s[2:], confidence - SWAP_COST, extra=1)
+        if joined and (plain is None or joined.confidence > plain.confidence):
+            return Read(joined.text, joined.confidence, raw=s, fixes=joined.fixes)
+    return plain
+
+
+def _fix(s: str, confidence: float, extra: int = 0) -> Read | None:
     best: tuple[int, int, str] | None = None
     n = len(s)
     # Standard: SS + district(1-2) + series(0-3) + number(1-4). Prefer 2-digit districts
@@ -80,20 +94,20 @@ def fix(raw: str, confidence: float = 1.0) -> Read | None:
             if any(not (c.isalpha() or c in STATE_SWAPS) for c in s[:2]):
                 continue
             got = _shape(s, "L" * 2 + "D" * d + "L" * sr + "D" * k)
-            if got and got[0][:2] in STATES and got[1] <= MAX_SWAPS:
+            if got and got[0][:2] in STATES and got[1] + extra <= MAX_SWAPS:
                 rank = (got[1], (2 - d) + (4 - k))
                 if best is None or rank < best[:2]:
                     best = (*rank, got[0])
     for tail in (2, 1):  # Bharat series
         if n == 8 + tail:
             got = _shape(s, "DD" + "LL" + "DDDD" + "L" * tail)
-            if got and got[0][2:4] == "BH" and got[1] <= MAX_SWAPS:
+            if got and got[0][2:4] == "BH" and got[1] + extra <= MAX_SWAPS:
                 rank = (got[1], 0)
                 if best is None or rank < best[:2]:
                     best = (*rank, got[0])
     if best is None:
         return None
-    return Read(best[2], round(max(0.0, confidence - SWAP_COST * best[0]), 3), raw=s, fixes=best[0])
+    return Read(best[2], round(max(0.0, confidence - SWAP_COST * best[0]), 3), raw=s, fixes=best[0] + extra)
 
 
 def vote(reads: list[Read]) -> tuple[Read, int, float] | None:
@@ -110,6 +124,25 @@ def vote(reads: list[Read]) -> tuple[Read, int, float] | None:
     share = score[text] / sum(score.values())
     conf = round(score[text] / count[text] * share, 3)
     return Read(text, conf), count[text], round(share, 3)
+
+
+def split_lines(crop: np.ndarray, min_ratio: float = 0.38) -> tuple[np.ndarray, np.ndarray] | None:
+    """A two-line plate cut between its lines: at the row with the least ink in the
+    middle 30-70% of its height, each half with a little overlap. None for a crop too
+    flat to hold two lines (a car's one-line plate is about 1:4)."""
+    h, w = crop.shape[:2]
+    if h < 16 or h / max(1, w) < min_ratio:
+        return None
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    _, ink = cv2.threshold(gray, 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    rows = ink.mean(1)
+    lo, hi = int(0.3 * h), int(0.7 * h)
+    cut = lo + int(np.argmin(np.convolve(rows[lo:hi], np.ones(3) / 3, mode="same")))
+    pad = max(1, int(0.06 * h))
+    top, bottom = crop[: cut + pad], crop[max(0, cut - pad):]
+    if top.shape[0] < 8 or bottom.shape[0] < 8:
+        return None
+    return top, bottom
 
 
 class Reader:
@@ -146,20 +179,37 @@ class Reader:
             x1, y1, x2, y2, score = (row[1], row[2], row[3], row[4], row[6]) if len(row) >= 7 else (*row[:4], row[5])
             if score < 0.3:
                 continue
-            x1, y1, x2, y2 = (int(max(0, v / scale)) for v in (x1, y1, x2, y2))
+            x1, y1, x2, y2 = (v / scale for v in (x1, y1, x2, y2))
+            # A little margin: the finder's box often clips the bottom line of a two-line plate.
+            px, py = 0.06 * (x2 - x1), 0.12 * (y2 - y1)
+            x1, y1, x2, y2 = int(max(0, x1 - px)), int(max(0, y1 - py)), int(x2 + px), int(y2 + py)
             crop = vehicle[y1:min(h, y2), x1:min(w, x2)]
             if crop.size and crop.shape[0] >= 8 and crop.shape[1] >= 16:
                 crops.append((crop, float(score)))
         return sorted(crops, key=lambda c: -c[1])
 
-    def read_crop(self, crop: np.ndarray) -> Read | None:
+    def _raw(self, crop: np.ndarray) -> tuple[str, float]:
         img = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB), (128, 64), interpolation=cv2.INTER_LINEAR)
         self.reader.setInput(img[None].astype(np.uint8))
         probs = np.asarray(self.reader.forward("plate")).reshape(10, len(ALPHABET))
         idx = probs.argmax(1)
         raw = "".join(ALPHABET[i] for i in idx).replace("_", "")
-        conf = float(np.prod(probs.max(1)) ** (1 / 10))
-        return fix(raw, conf)
+        return raw, float(np.prod(probs.max(1)) ** (1 / 10))
+
+    def read_crop(self, crop: np.ndarray) -> Read | None:
+        """The plate as one line and, if the crop is tall enough to hold two (a two-wheeler's
+        plate), as two lines read separately and joined. The valid reading with the higher
+        confidence wins; a two-line reading must explain both lines."""
+        found = []
+        raw, conf = self._raw(crop)
+        if (r := fix(raw, conf)) is not None:
+            found.append(r)
+        halves = split_lines(crop)
+        if halves is not None:
+            (t, tc), (b, bc) = self._raw(halves[0]), self._raw(halves[1])
+            if t and b and (r := fix(t + b, (tc * bc) ** 0.5)) is not None:
+                found.append(Read(r.text, r.confidence, f"{t}|{b}", r.fixes))
+        return max(found, key=lambda r: r.confidence, default=None)
 
     def __call__(self, frame: np.ndarray, vehicle_box: list[float]) -> tuple[Read | None, np.ndarray | None]:
         x1, y1, x2, y2 = (int(v) for v in vehicle_box)

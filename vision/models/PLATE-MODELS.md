@@ -13,3 +13,11 @@ First test, Hyderabad sample video, 23 Dec 2026: plate found on 29% of vehicles
 are read as one line; the model's own confidence is not reliable (blank crops read as
 100% sure). So every camera starts in shadow (backend services/plate_reading.py), and
 the officer-checked crops become the training set for our own Indian plate model.
+
+Two-line reading, same video, 23 Dec 2026: crops now get a margin (the finder clipped
+the bottom line), tall crops are cut between their lines and each line read, and a
+leading "11" is joined back into "M". Valid reads 10 -> 12 of 72 plates found. Checked
+by eye on 40 crops: MH49BE5557 now read right once (never before), one wrong
+(MH49BEC5557, an extra letter), TS07EH9649 as before. Most top lines still fail: the
+reader was never trained on Indian two-line plates. Fine-tuning on officer-checked
+crops is still the fix.
