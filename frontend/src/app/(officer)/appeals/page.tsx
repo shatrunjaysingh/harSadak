@@ -5,11 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { adminApi, can, type AppealRow } from "@/lib/api";
 import { when } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n";
 
 export default function AppealsPage() {
   const { officer } = useOfficer();
   const t = useT();
+  const lang = useLang();
   const [rows, setRows] = useState<AppealRow[] | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export default function AppealsPage() {
                 <span className="mono font-medium">{a.challan}</span>
                 <span className="text-muted"> · {t("case")} </span>
                 <Link href={`/cases/${a.case_id}`} className="mono" style={{ color: "var(--accent)" }}>{a.case}</Link>
-                <span className="text-muted"> · {when(a.created_at)}</span>
+                <span className="text-muted"> · {when(a.created_at, lang)}</span>
               </div>
               <span className={a.status === "open" ? "badge-info" : a.status === "cancelled" ? "badge-success" : "badge"}>
                 {t(a.status === "open" ? "Open" : a.status === "cancelled" ? "Challan cancelled" : "Challan upheld")}

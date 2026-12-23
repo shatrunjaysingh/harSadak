@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/lib/i18n";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { adminApi, type CameraRow, type Zones } from "@/lib/api";
@@ -13,6 +14,7 @@ type Step = "idle" | "line" | "towards" | "signal" | "parking";
  * picture), and no-parking zones with their time limit. Saved as fractions of the picture.
  */
 export function JunctionEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose: () => void; onSaved: () => void }) {
+  const t = useT();
   const [src, setSrc] = useState<string | null>(null);
   const [picErr, setPicErr] = useState<string | null>(null);
   const [z, setZ] = useState<Zones>(cam.zones ?? {});
@@ -63,17 +65,17 @@ export function JunctionEditor({ cam, onClose, onSaved }: { cam: CameraRow; onCl
     setBusy(true); setMsg(null);
     try {
       await adminApi.setZones(cam.id, { ...z, no_parking_minutes: Number(minutes) || 5 });
-      setMsg("Saved. The camera manager uses them within a minute."); onSaved();
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+      setMsg(t("Saved. The camera manager uses them within a minute.")); onSaved();
+    } catch (e) { setMsg(e instanceof Error ? e.message : t("Failed.")); }
     finally { setBusy(false); }
   }
 
   const hint = {
-    idle: "Mark what this junction has. Red-light and stop-line cases need both the stop line and the signal lamp.",
-    line: `Click the two ends of the stop line (${pts.length} of 2).`,
-    towards: `Now click where traffic comes from, then where it goes after the line (${pts.length} of 2).`,
-    signal: `Click two corners of a box round the signal lamps that face this road (${pts.length} of 2). Keep the box tight.`,
-    parking: `Click the corners of the no-parking zone (${pts.length} so far), then Done.`,
+    idle: t("Mark what this junction has. Red-light and stop-line cases need both the stop line and the signal lamp."),
+    line: t("Click the two ends of the stop line ({n} of 2).", { n: pts.length }),
+    towards: t("Now click where traffic comes from, then where it goes after the line ({n} of 2).", { n: pts.length }),
+    signal: t("Click two corners of a box round the signal lamps that face this road ({n} of 2). Keep the box tight.", { n: pts.length }),
+    parking: t("Click the corners of the no-parking zone ({n} so far), then Done.", { n: pts.length }),
   }[step];
   const P = ([x, y]: Pt) => `${x * 1000},${y * 1000}`;
   const sl = z.stop_line;
@@ -82,15 +84,15 @@ export function JunctionEditor({ cam, onClose, onSaved }: { cam: CameraRow; onCl
     <div className="card mt-4 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="font-medium">Junction: <span className="mono">{cam.id}</span> · {cam.place}</div>
-          <div className="text-xs2 text-muted">On the latest picture, faces blurred. If the camera moves, mark it again.</div>
+          <div className="font-medium">{t("Junction:")} <span className="mono">{cam.id}</span> · {cam.place}</div>
+          <div className="text-xs2 text-muted">{t("On the latest picture, faces blurred. If the camera moves, mark it again.")}</div>
         </div>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        <button className="btn-ghost" onClick={onClose} aria-label={t("Close")}><X size={16} /></button>
       </div>
       <p className="mt-2 text-sm2">{hint}</p>
       <div className="relative mt-2 w-full overflow-hidden rounded" style={{ background: "#111", aspectRatio: "16 / 9" }}>
         {src && <img src={src} alt={`Latest picture from ${cam.id}`} className="absolute inset-0 h-full w-full object-fill" />}
-        {!src && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm2 text-white/80">{picErr ?? "Loading…"}</div>}
+        {!src && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm2 text-white/80">{picErr ?? t("Loading…")}</div>}
         <svg ref={box} viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 h-full w-full"
           style={{ cursor: step === "idle" ? "default" : "crosshair" }} onClick={click}>
           <defs><marker id="jarrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#facc15" /></marker></defs>
@@ -118,45 +120,44 @@ export function JunctionEditor({ cam, onClose, onSaved }: { cam: CameraRow; onCl
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {step === "idle" ? (
           <>
-            <button className="btn-secondary" disabled={!src} onClick={() => { setPts([]); setStep("line"); }}>{sl ? "Redraw stop line" : "Stop line"}</button>
-            <button className="btn-secondary" disabled={!src} onClick={() => { setPts([]); setStep("signal"); }}>{z.signal ? "Redraw signal box" : "Signal lamp"}</button>
-            <button className="btn-secondary" disabled={!src || (z.no_parking?.length ?? 0) >= 6} onClick={() => { setPts([]); setStep("parking"); }}>Add no-parking zone</button>
+            <button className="btn-secondary" disabled={!src} onClick={() => { setPts([]); setStep("line"); }}>{sl ? t("Redraw stop line") : t("Stop line")}</button>
+            <button className="btn-secondary" disabled={!src} onClick={() => { setPts([]); setStep("signal"); }}>{z.signal ? t("Redraw signal box") : t("Signal lamp")}</button>
+            <button className="btn-secondary" disabled={!src || (z.no_parking?.length ?? 0) >= 6} onClick={() => { setPts([]); setStep("parking"); }}>{t("Add no-parking zone")}</button>
           </>
         ) : (
           <>
             {step === "parking" && (
-              <button className="btn-primary" disabled={pts.length < 3} onClick={() => { setZ({ ...z, no_parking: [...(z.no_parking ?? []), pts] }); setPts([]); setStep("idle"); }}>Done</button>
+              <button className="btn-primary" disabled={pts.length < 3} onClick={() => { setZ({ ...z, no_parking: [...(z.no_parking ?? []), pts] }); setPts([]); setStep("idle"); }}>{t("Done")}</button>
             )}
-            <button className="btn-ghost" disabled={!pts.length} onClick={() => setPts(pts.slice(0, -1))}><RotateCcw size={14} /> Undo</button>
-            <button className="btn-ghost" onClick={() => { setPts([]); setLine(null); setStep("idle"); }}>Cancel</button>
+            <button className="btn-ghost" disabled={!pts.length} onClick={() => setPts(pts.slice(0, -1))}><RotateCcw size={14} />{" "}{t("Undo")}</button>
+            <button className="btn-ghost" onClick={() => { setPts([]); setLine(null); setStep("idle"); }}>{t("Cancel")}</button>
           </>
         )}
       </div>
 
       <ul className="mt-3 space-y-1 text-sm2">
-        <li className="flex items-center gap-2">Stop line: {sl ? "marked" : "none"}
-          {sl && <button className="btn-ghost" onClick={() => setZ({ ...z, stop_line: undefined })} aria-label="Remove the stop line"><Trash2 size={13} /></button>}</li>
-        <li className="flex items-center gap-2">Signal lamp: {z.signal ? "marked" : "none"}
-          {z.signal && <button className="btn-ghost" onClick={() => setZ({ ...z, signal: undefined })} aria-label="Remove the signal box"><Trash2 size={13} /></button>}</li>
+        <li className="flex items-center gap-2">{t("Stop line:")} {sl ? t("marked") : t("none")}
+          {sl && <button className="btn-ghost" onClick={() => setZ({ ...z, stop_line: undefined })} aria-label={t("Remove the stop line")}><Trash2 size={13} /></button>}</li>
+        <li className="flex items-center gap-2">{t("Signal lamp:")} {z.signal ? t("marked") : t("none")}
+          {z.signal && <button className="btn-ghost" onClick={() => setZ({ ...z, signal: undefined })} aria-label={t("Remove the signal box")}><Trash2 size={13} /></button>}</li>
         {z.no_parking?.map((_, i) => (
-          <li key={i} className="flex items-center gap-2">No-parking zone {i + 1}
-            <button className="btn-ghost" onClick={() => setZ({ ...z, no_parking: z.no_parking!.filter((__, j) => j !== i) })} aria-label={`Remove no-parking zone ${i + 1}`}><Trash2 size={13} /></button></li>
+          <li key={i} className="flex items-center gap-2">{t("No-parking zone {n}", { n: i + 1 })}
+            <button className="btn-ghost" onClick={() => setZ({ ...z, no_parking: z.no_parking!.filter((__, j) => j !== i) })} aria-label={t("Remove no-parking zone {n}", { n: i + 1 })}><Trash2 size={13} /></button></li>
         ))}
         {!!z.no_parking?.length && (
           <li className="flex items-center gap-2">
-            <label htmlFor="np-min">Booked after standing</label>
-            <input id="np-min" className="input w-20" type="number" min={1} max={9} value={minutes} onChange={(e) => setMinutes(e.target.value)} /> minutes
+            <label htmlFor="np-min">{t("Booked after standing")}</label>
+            <input id="np-min" className="input w-20" type="number" min={1} max={9} value={minutes} onChange={(e) => setMinutes(e.target.value)} /> {t("minutes")}
           </li>
         )}
       </ul>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button className="btn-primary" disabled={busy || step !== "idle"} onClick={save}>Save junction</button>
+        <button className="btn-primary" disabled={busy || step !== "idle"} onClick={save}>{t("Save junction")}</button>
         {msg && <span className="text-sm2 text-muted">{msg}</span>}
       </div>
       <p className="mt-2 text-xs2 text-muted">
-        A vehicle is booked for red light only if it crosses the line after the lamp has been red for more than a second,
-        with one frame before the line and one past it. Every change is in the audit log.
+        {t("A vehicle is booked for red light only if it crosses the line after the lamp has been red for more than a second, with one frame before the line and one past it. Every change is in the audit log.")}
       </p>
     </div>
   );

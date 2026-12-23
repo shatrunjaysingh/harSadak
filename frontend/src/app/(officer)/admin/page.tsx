@@ -4,6 +4,7 @@ import { Cable, Cctv, FileClock, MapPinned, Send, SlidersHorizontal, Users } fro
 import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { can } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { AreasTab, AuditTab, CamerasTab, ConnectionsTab, OfficersTab, OutboxTab, RulesTab } from "./tabs";
 
 type Tab = "officers" | "cameras" | "connections" | "rules" | "areas" | "outbox" | "audit";
@@ -12,6 +13,7 @@ type Tab = "officers" | "cameras" | "connections" | "rules" | "areas" | "outbox"
  *  to the people whose permission it needs. The server checks the same permissions. */
 export default function AdminPage() {
   const { officer } = useOfficer();
+  const t = useT();
   const TABS: { id: Tab; label: string; icon: typeof Users; allowed: boolean }[] = [
     { id: "officers", label: "Officers and roles", icon: Users, allowed: can(officer, "officer:read") },
     { id: "cameras", label: "Cameras and locations", icon: Cctv, allowed: can(officer, "camera:write") },
@@ -21,18 +23,18 @@ export default function AdminPage() {
     { id: "outbox", label: "Outgoing messages", icon: Send, allowed: can(officer, "integration:write") },
     { id: "audit", label: "Audit log", icon: FileClock, allowed: can(officer, "audit:read") },
   ];
-  const allowed = TABS.filter((t) => t.allowed);
+  const allowed = TABS.filter((x) => x.allowed);
   const [tab, setTab] = useState<Tab>(allowed[0]?.id ?? "officers");
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("tab") as Tab | null;
-    if (wanted && allowed.some((t) => t.id === wanted)) setTab(wanted);
+    if (wanted && allowed.some((x) => x.id === wanted)) setTab(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="animate-fade max-w-6xl">
-      <h1 className="h-page">Administration</h1>
-      <p className="subtle mt-1">Everything here is limited to your area and recorded in the audit log.</p>
+      <h1 className="h-page">{t("Administration")}</h1>
+      <p className="subtle mt-1">{t("Everything here is limited to your area and recorded in the audit log.")}</p>
       <div className="mt-5 flex flex-wrap gap-1 border-b" style={{ borderColor: "var(--border)" }}>
         {allowed.map(({ id, label, icon: Icon }) => (
           <button
@@ -41,7 +43,7 @@ export default function AdminPage() {
             className="flex items-center gap-1.5 px-3 py-2 text-sm2"
             style={{ borderBottom: `2px solid ${tab === id ? "var(--accent)" : "transparent"}`, color: tab === id ? "var(--fg)" : "var(--muted)", marginBottom: -1 }}
           >
-            <Icon size={15} /> {label}
+            <Icon size={15} /> {t(label)}
           </button>
         ))}
       </div>

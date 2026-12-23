@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { BAND_BADGE, STATUS_BADGE, when } from "@/lib/format";
 import { STATUS_LABEL, VIOLATION_LABEL, api, type CaseSummary } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n";
 
 const TABS = [
   { key: "needs_plate,ready_for_review,more_evidence", label: "To review" },
@@ -18,6 +18,7 @@ const TABS = [
 export default function CasesPage() {
   const { area } = useOfficer();
   const t = useT();
+  const lang = useLang();
   const [tab, setTab] = useState(TABS[0].key);
   const [rows, setRows] = useState<CaseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +66,7 @@ export default function CasesPage() {
                 </td>
                 <td className="px-4 py-2.5">{t(VIOLATION_LABEL[c.violation] ?? c.violation)}</td>
                 <td className="px-4 py-2.5">{c.place}</td>
-                <td className="px-4 py-2.5 tabular-nums">{when(c.observed_at)}</td>
+                <td className="px-4 py-2.5 tabular-nums">{when(c.observed_at, lang)}</td>
                 <td className="mono px-4 py-2.5">{c.plate ?? <span className="text-muted">—</span>}</td>
                 <td className="px-4 py-2.5">
                   <span className={BAND_BADGE[c.confidence_band]}>{t(c.confidence_band)}</span>

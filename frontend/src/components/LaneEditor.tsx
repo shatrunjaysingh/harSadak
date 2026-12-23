@@ -1,5 +1,6 @@
 "use client";
 
+import { useLang, useT } from "@/lib/i18n";
 import { ArrowRight, ImageUp, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { adminApi, type CameraRow, type Lane } from "@/lib/api";
@@ -17,6 +18,8 @@ const COLOURS = ["#2563eb", "#d97706", "#059669", "#db2777", "#7c3aed", "#0891b2
  * lanes hold whatever resolution the camera sends.
  */
 export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose: () => void; onSaved: () => void }) {
+  const t = useT();
+  const lang = useLang();
   const [src, setSrc] = useState<string | null>(null);
   const [picErr, setPicErr] = useState<string | null>(null);
   const [lanes, setLanes] = useState<Lane[]>(cam.lanes ?? []);
@@ -54,7 +57,7 @@ export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose:
     else if (step === "to" && from) {
       const to = at(e);
       const d: Pt = [to[0] - from[0], to[1] - from[1]];
-      if (Math.hypot(d[0], d[1]) < 0.02) { setMsg("Click further away from the first point."); return; }
+      if (Math.hypot(d[0], d[1]) < 0.02) { setMsg(t("Click further away from the first point.")); return; }
       setLanes([...lanes, { polygon: draft, direction: d }]);
       setDraft([]); setFrom(null); setStep("idle"); setMsg(null);
     }
@@ -62,8 +65,8 @@ export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose:
 
   async function save() {
     setBusy(true); setMsg(null);
-    try { await adminApi.setLanes(cam.id, lanes); setMsg("Saved. The camera manager uses them within a minute."); onSaved(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    try { await adminApi.setLanes(cam.id, lanes); setMsg(t("Saved. The camera manager uses them within a minute.")); onSaved(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : t("Failed.")); }
     finally { setBusy(false); }
   }
 
@@ -71,32 +74,32 @@ export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose:
     if (!f) return;
     setBusy(true); setMsg(null);
     try { await adminApi.uploadSnapshot(cam.id, f); setVersion(version + 1); onSaved(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    catch (e) { setMsg(e instanceof Error ? e.message : t("Failed.")); }
     finally { setBusy(false); }
   }
 
-  const hint = step === "corners" ? `Click the corners of lane ${lanes.length + 1} on the road (${draft.length} so far), then press Done with corners.`
-    : step === "from" ? "Now click where traffic in this lane comes from…"
-    : step === "to" ? "…and where it goes. The arrow shows the allowed direction."
-    : "Wrong-side checks need each lane and the way traffic is allowed to move in it.";
+  const hint = step === "corners" ? t("Click the corners of lane {n} on the road ({k} so far), then press Done with corners.", { n: lanes.length + 1, k: draft.length })
+    : step === "from" ? t("Now click where traffic in this lane comes from…")
+    : step === "to" ? t("…and where it goes. The arrow shows the allowed direction.")
+    : t("Wrong-side checks need each lane and the way traffic is allowed to move in it.");
 
   return (
     <div className="card mt-4 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="font-medium">Lanes: <span className="mono">{cam.id}</span> · {cam.place}</div>
+          <div className="font-medium">{t("Lanes:")} <span className="mono">{cam.id}</span> · {cam.place}</div>
           <div className="text-xs2 text-muted">
-            {cam.snapshot_at ? `Picture from ${when(cam.snapshot_at)} (${cam.snapshot_source === "upload" ? "uploaded" : "sent by the camera"}), faces blurred.` : "No picture yet."}
-            {cam.lanes_at && ` Lanes last set ${when(cam.lanes_at)}.`}
+            {cam.snapshot_at ? t(cam.snapshot_source === "upload" ? "Picture from {when} (uploaded), faces blurred." : "Picture from {when} (sent by the camera), faces blurred.", { when: when(cam.snapshot_at, lang) }) : t("No picture yet.")}
+            {cam.lanes_at && <>{" "}{t("Lanes last set {when}.", { when: when(cam.lanes_at, lang) })}</>}
           </div>
         </div>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        <button className="btn-ghost" onClick={onClose} aria-label={t("Close")}><X size={16} /></button>
       </div>
 
       <p className="mt-2 text-sm2">{hint}</p>
       <div className="relative mt-2 w-full overflow-hidden rounded" style={{ background: "#111", aspectRatio: "16 / 9" }}>
         {src && <img src={src} alt={`Latest picture from ${cam.id}`} className="absolute inset-0 h-full w-full object-fill" />}
-        {!src && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm2 text-white/80">{picErr ?? "Loading…"}</div>}
+        {!src && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm2 text-white/80">{picErr ?? t("Loading…")}</div>}
         <svg ref={box} viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 h-full w-full"
           style={{ cursor: step === "idle" ? "default" : "crosshair" }} onClick={click}>
           <defs>
@@ -129,15 +132,15 @@ export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose:
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {step === "idle" && <button className="btn-secondary" disabled={!src || lanes.length >= 8} onClick={() => { setStep("corners"); setDraft([]); }}>Add a lane</button>}
+        {step === "idle" && <button className="btn-secondary" disabled={!src || lanes.length >= 8} onClick={() => { setStep("corners"); setDraft([]); }}>{t("Add a lane")}</button>}
         {step === "corners" && (
           <>
-            <button className="btn-primary" disabled={draft.length < 3} onClick={() => setStep("from")}>Done with corners <ArrowRight size={14} /></button>
-            <button className="btn-ghost" disabled={!draft.length} onClick={() => setDraft(draft.slice(0, -1))}><RotateCcw size={14} /> Undo corner</button>
+            <button className="btn-primary" disabled={draft.length < 3} onClick={() => setStep("from")}>{t("Done with corners")}{" "}<ArrowRight size={14} /></button>
+            <button className="btn-ghost" disabled={!draft.length} onClick={() => setDraft(draft.slice(0, -1))}><RotateCcw size={14} />{" "}{t("Undo corner")}</button>
           </>
         )}
-        {step !== "idle" && <button className="btn-ghost" onClick={() => { setStep("idle"); setDraft([]); setFrom(null); }}>Cancel this lane</button>}
-        <label className="btn-ghost cursor-pointer"><ImageUp size={14} /> Upload a still instead
+        {step !== "idle" && <button className="btn-ghost" onClick={() => { setStep("idle"); setDraft([]); setFrom(null); }}>{t("Cancel this lane")}</button>}
+        <label className="btn-ghost cursor-pointer"><ImageUp size={14} />{" "}{t("Upload a still instead")}
           <input type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => uploadPic(e.target.files?.[0])} />
         </label>
       </div>
@@ -147,20 +150,19 @@ export function LaneEditor({ cam, onClose, onSaved }: { cam: CameraRow; onClose:
           {lanes.map((l, i) => (
             <li key={i} className="flex items-center gap-2">
               <span className="inline-block h-3 w-3 rounded-sm" style={{ background: COLOURS[i % COLOURS.length] }} />
-              Lane {i + 1}: {l.polygon.length} corners, traffic moves {direction(l.direction)}
-              <button className="btn-ghost" onClick={() => setLanes(lanes.filter((_, j) => j !== i))} aria-label={`Remove lane ${i + 1}`}><Trash2 size={13} /></button>
+              {t("Lane {n}: {k} corners, traffic moves {dir}", { n: i + 1, k: l.polygon.length, dir: t(direction(l.direction)) })}
+              <button className="btn-ghost" onClick={() => setLanes(lanes.filter((_, j) => j !== i))} aria-label={t("Remove lane {n}", { n: i + 1 })}><Trash2 size={13} /></button>
             </li>
           ))}
         </ul>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button className="btn-primary" disabled={busy || step !== "idle"} onClick={save}>Save lanes</button>
+        <button className="btn-primary" disabled={busy || step !== "idle"} onClick={save}>{t("Save lanes")}</button>
         {msg && <span className="text-sm2 text-muted">{msg}</span>}
       </div>
       <p className="mt-2 text-xs2 text-muted">
-        Draw each lane where vehicles drive, not the footpath. If the camera is moved or turned, the picture will no longer match:
-        draw the lanes again. Every change is in the audit log.
+        {t("Draw each lane where vehicles drive, not the footpath. If the camera is moved or turned, the picture will no longer match: draw the lanes again. Every change is in the audit log.")}
       </p>
     </div>
   );

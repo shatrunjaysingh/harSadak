@@ -16,6 +16,15 @@ export const FILES = [
   "src/app/(officer)/appeals/page.tsx",
   "src/app/(officer)/duty/page.tsx",
   "src/app/(officer)/account/page.tsx",
+  "src/app/(officer)/admin/page.tsx",
+  "src/app/(officer)/admin/tabs.tsx",
+  "src/app/(officer)/results/page.tsx",
+  "src/app/(officer)/health/page.tsx",
+  "src/app/(officer)/patrol/page.tsx",
+  "src/app/(officer)/fleet/page.tsx",
+  "src/components/JunctionEditor.tsx",
+  "src/components/LaneEditor.tsx",
+  "src/components/EvidenceFrame.tsx",
 ];
 // Maps in api.ts whose values these screens translate.
 const MAPS = ["VIOLATION_LABEL", "STATUS_LABEL", "ROLE_NAME", "REPORT_STATUS"];
@@ -28,6 +37,28 @@ const SERVER = [
   "Other", "This is not my vehicle (wrong plate read, or a fake plate)", "I had sold the vehicle before that date",
   "The vehicle was stolen at the time", "There was no violation", "Emergency (medical or similar)",
   "Morning", "Midday", "Afternoon", "Evening", "Night",
+  // Server health checks (backend/app/services/server_health.py LABELS).
+  "Disk space", "Backup", "Restore drill", "Messages to people", "NIC hand-over files", "NIC payment report", "Camera manager", "Audit log",
+  // What each role can do (backend/app/core/rbac.py ROLE_LABEL, the part after the colon).
+  "sees cases and results", "decides cases and citizen reports", "also the patrol plan and the team list",
+  "accounts and cameras, does not decide cases", "also government connections and modules",
+  "reads everything and the audit log, changes nothing", "goes on duty with a patrol vehicle or body camera; sees no cases",
+  // Modules (backend/app/services/integrations.py FEATURES).
+  "Two-step sign-in for every officer",
+  "A code from an authenticator app after the password. Officers without it are asked to set it up before they can work. Switch on before real officers use the system.",
+  "Citizen reports", "The public page where people send photos and videos. Warnings only.",
+  "Random patrol plan", "Daily random posting of mobile cameras for supervisors.",
+  "Notices worded by Indicus", "Indicus writes owner messages; without it the standard wording is used.",
+  "Forensic check of citizen photos",
+  "Indicus Forensic AI looks for signs a photo was edited or AI-made, before an officer acts. No AI model is used, so it costs no model budget.",
+  "AI second look at each case",
+  "Indicus looks at the blurred, cropped frame: helmets, riders, plate. Advice to the officer only. Helmet candidates it clears never reach the queue.",
+  // Outbox message states and delivery.
+  "queued", "held", "sent", "failed", "delivered", "read",
+  // Study programme of an area.
+  "pilot", "control",
+  // LaneEditor direction().
+  "left to right", "towards the camera (down the picture)", "right to left", "away from the camera (up the picture)",
 ];
 
 const unq = (q) => q.slice(1, -1).replace(/\\(["'`\\])/g, "$1");
@@ -68,8 +99,11 @@ for (const f of FILES) {
   for (const m of src.matchAll(new RegExp(String.raw`label:\s*` + lit, "g"))) keys.add(unq(m[1]));
   for (const m of src.matchAll(/\{\[([^\]]*)\]\.map\(\(h\)/g))
     for (const q of m[1].matchAll(new RegExp(lit, "g"))) keys.add(unq(q[1]));
-  for (const m of src.matchAll(/const (?:ACTION|FLAG|LEVEL)\b[^=]*=\s*\{([\s\S]*?)\};/g))
+  for (const m of src.matchAll(/const (?:ACTION|FLAG|LEVEL|KIND_NAME|NAMES|ABOUT)\b[^=]*=\s*\{([\s\S]*?)\};/g))
     for (const q of m[1].matchAll(new RegExp(String.raw`:\s*(?:\[[^,\]]*,\s*)?` + lit, "g"))) keys.add(unq(q[1]));
+  // Tables of [key, text, ...] or key: [text, text]: every literal that reads as text (has a space or a capital).
+  for (const m of src.matchAll(/const (?:RETENTION_LABEL|REWARD_STATUS)\b[^=]*=\s*[[{]([\s\S]*?)\n[\]}];/g))
+    for (const q of m[1].matchAll(new RegExp(lit, "g"))) { const v = unq(q[1]); if (/[A-Z ]/.test(v) && !/^badge/.test(v)) keys.add(v); }
 }
 const api = readFileSync(join(root, "src/lib/api.ts"), "utf8");
 for (const name of MAPS) {

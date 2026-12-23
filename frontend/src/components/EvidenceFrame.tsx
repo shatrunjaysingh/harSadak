@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/lib/i18n";
 import { useState } from "react";
 import { evidenceUrl, type Box } from "@/lib/api";
 
@@ -7,13 +8,14 @@ const COLOUR: Record<string, string> = { motorcycle: "#2563eb", person: "#047857
 
 /** A stored frame with the detector's boxes drawn over it, scaled with the image. */
 export function EvidenceFrame({ frameId, boxes }: { frameId: string; boxes: Box[] }) {
+  const t = useT();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   return (
     <div className="relative overflow-hidden rounded-md" style={{ background: "#000" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={evidenceUrl(frameId)}
-        alt="Evidence frame"
+        alt={t("Evidence frame")}
         className="block w-full"
         onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
       />

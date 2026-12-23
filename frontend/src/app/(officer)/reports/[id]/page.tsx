@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { REPORT_STATUS, reportsApi, type Capture, type ReportDetail } from "@/lib/api";
-import { when } from "@/lib/format";
+import { stamp, when } from "@/lib/format";
 import { useLang, useT } from "@/lib/i18n";
 
 const LEVEL: Record<string, [string, string]> = {
@@ -20,6 +20,7 @@ const LEVEL: Record<string, [string, string]> = {
 /** What the in-app recorder captured, as checked by the server. Gallery uploads have none. */
 function CaptureCard({ c }: { c: Capture | null }) {
   const t = useT();
+  const lang = useLang();
   if (!c) {
     return (
       <div className="card p-4 text-sm2">
@@ -36,7 +37,7 @@ function CaptureCard({ c }: { c: Capture | null }) {
       <span><span className="font-medium">{label}.</span> <span className="text-muted">{text}</span></span>
     </li>
   );
-  const at = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "medium" });
+  const at = (iso: string) => stamp(iso, lang);
   return (
     <div className="card p-4">
       <div className="label">{t("Recorded in the app")}</div>
@@ -120,7 +121,7 @@ export default function ReportPage() {
         <h1 className="h-page mono">{r.reference}</h1>
         <span className="badge-info">{t(REPORT_STATUS[r.status] ?? r.status)}</span>
       </div>
-      <p className="subtle mt-1">{lang === "hi" ? r.offence.label_hi : `${r.offence.label} (${r.offence.label_hi})`} · {r.place} · {t("seen {at} IST", { at: when(r.observed_at) })} · {t("sent {at}", { at: when(r.created_at) })}</p>
+      <p className="subtle mt-1">{lang === "hi" ? r.offence.label_hi : `${r.offence.label} (${r.offence.label_hi})`} · {r.place} · {t("seen {at} IST", { at: when(r.observed_at, lang) })} · {t("sent {at}", { at: when(r.created_at, lang) })}</p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-4">
@@ -194,7 +195,7 @@ export default function ReportPage() {
             <div className="card p-4 text-sm2">
               <div className="label">{t("Outcome")}</div>
               {r.status === "warning_prepared" ? t("Warning prepared") : r.status === "sent_for_challan" ? t("Sent for a challan") : `${t("Not actionable:")} ${t(r.reasons[r.reason_code ?? ""] ?? r.reason_code ?? "")}`}{" "}
-              {t("by {officer} on {date} IST", { officer: r.decided_by, date: when(r.decided_at!) })}
+              {t("by {officer} on {date} IST", { officer: r.decided_by, date: when(r.decided_at!, lang) })}
               {r.challan?.case && (
                 <div className="mt-2"><Link className="link" href={`/cases/${r.challan!.case!.id}`}>{t("Case")} {r.challan!.case!.number}</Link>: {t("a different officer decides it.")}</div>
               )}

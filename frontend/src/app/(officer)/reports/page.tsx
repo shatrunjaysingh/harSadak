@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useOfficer } from "@/components/OfficerShell";
 import { REPORT_STATUS, VIOLATION_LABEL, reportsApi, type ReportSummary } from "@/lib/api";
 import { when } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n";
 
 const TABS = [
   { key: "submitted", label: "New" },
@@ -18,6 +18,7 @@ const BADGE: Record<string, string> = { submitted: "badge-info", warning_prepare
 export default function ReportsPage() {
   const { area } = useOfficer();
   const t = useT();
+  const lang = useLang();
   const [tab, setTab] = useState("submitted");
   const [rows, setRows] = useState<ReportSummary[] | null>(null);
 
@@ -50,7 +51,7 @@ export default function ReportsPage() {
                 <td className="px-4 py-2.5"><Link href={`/reports/${r.id}`} className="mono font-medium" style={{ color: "var(--accent)" }}>{r.reference}</Link></td>
                 <td className="px-4 py-2.5">{t(VIOLATION_LABEL[r.violation] ?? r.violation)}</td>
                 <td className="px-4 py-2.5">{r.place}</td>
-                <td className="px-4 py-2.5 tabular-nums">{when(r.observed_at)}</td>
+                <td className="px-4 py-2.5 tabular-nums">{when(r.observed_at, lang)}</td>
                 <td className="mono px-4 py-2.5">{r.plate ?? <span className="text-muted">—</span>}</td>
                 <td className="px-4 py-2.5">{r.frames} {t(r.media_kind === "video" ? "video frames" : r.frames === 1 ? "photo" : "photos")}</td>
                 <td className="px-4 py-2.5"><span className={BADGE[r.status]}>{t(REPORT_STATUS[r.status] ?? r.status)}</span></td>

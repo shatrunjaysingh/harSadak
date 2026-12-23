@@ -3,6 +3,7 @@
 import { Crosshair, MapPin, Power } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fleetApi, type Duty, type GpsFix } from "@/lib/api";
+import { clock } from "@/lib/format";
 import { clockOffset } from "@/lib/recorder";
 import { useLang, useT } from "@/lib/i18n";
 
@@ -178,7 +179,7 @@ export default function DutyPage() {
         <h1 className="h-page">{t("On duty")}</h1>
         <p className="subtle mt-1">
           {duty.vehicle ? `${duty.vehicle.registration} · ${duty.vehicle.name}` : t("On foot · body camera {id}", { id: duty.bodycam_id ?? "" })}
-          {` · ${t("since")} `}{new Date(duty.started_at).toLocaleTimeString("en-IN", { timeStyle: "short" })}
+          {` · ${t("since")} `}{clock(duty.started_at, lang)}
         </p>
       </div>
 

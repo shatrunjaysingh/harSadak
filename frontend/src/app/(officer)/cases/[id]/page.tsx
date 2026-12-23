@@ -58,7 +58,7 @@ export default function CasePage() {
         <span className={BAND_BADGE[c.confidence_band]}>{t("{band} confidence", { band: t(c.confidence_band) })} · {Math.round(c.confidence * 100)}%</span>
       </div>
       <p className="subtle mt-1">
-        {lang === "hi" ? c.offence.label_hi : `${VIOLATION_LABEL[c.violation] ?? c.violation} (${c.offence.label_hi})`} · {c.camera.place} · {when(c.observed_at)} IST
+        {lang === "hi" ? c.offence.label_hi : `${VIOLATION_LABEL[c.violation] ?? c.violation} (${c.offence.label_hi})`} · {c.camera.place} · {when(c.observed_at, lang)} IST
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -67,7 +67,7 @@ export default function CasePage() {
             <div key={d.id} className="card p-3">
               {c.purged_at ? (
                 <div className="flex aspect-video items-center justify-center rounded bg-black/80 p-6 text-center text-sm2 text-white/80">
-                  {t("Frame removed on {date} under the state's retention rules. Its fingerprint below is kept.", { date: when(c.purged_at) })}
+                  {t("Frame removed on {date} under the state's retention rules. Its fingerprint below is kept.", { date: when(c.purged_at, lang) })}
                 </div>
               ) : <EvidenceFrame frameId={d.frame.id} boxes={d.boxes} />}
               <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs2 text-muted">
@@ -114,7 +114,7 @@ export default function CasePage() {
                     {times > 1 && <span className="text-muted"> ×{times}</span>}
                     {typeof h.detail.officer === "string" && <span className="text-muted"> · {h.detail.officer}</span>}
                   </span>
-                  <span className="shrink-0 tabular-nums text-muted">{when(h.at)}</span>
+                  <span className="shrink-0 tabular-nums text-muted">{when(h.at, lang)}</span>
                 </li>
               ))}
             </ol>
@@ -191,6 +191,7 @@ function Notice({ caseId }: { caseId: string }) {
 /** Where it happened, as the challan and the court certificate will state it. */
 /** How the time on the evidence was kept: the challan and the court certificate state it. */
 function TimeCard({ c }: { c: CaseDetail }) {
+  const lang = useLang();
   const t = c.time_source;
   const tr = useT();
   const clockName = tr(t.source === "receiver" ? "receiving computer's clock" : t.source ? "camera's own clock" : "camera software");
@@ -203,7 +204,7 @@ function TimeCard({ c }: { c: CaseDetail }) {
           {tr({ ok: "Checked", drift: "Slightly off", unknown: "Not checked", bad: "Wrong clock" }[t.status])}
         </span>
       </div>
-      <div className="text-sm2">{when(c.observed_at)}</div>
+      <div className="text-sm2">{when(c.observed_at, lang)}</div>
       {c.recorded_on_duty && (
         <div className="mt-1 text-sm2">
           {tr(c.recorded_on_duty.bodycam_id ? "Worn by" : "Vehicle crewed by")} {c.recorded_on_duty.officer}, {c.recorded_on_duty.designation} ({c.recorded_on_duty.badge_no})
@@ -227,6 +228,7 @@ function TimeCard({ c }: { c: CaseDetail }) {
 function LocationCard({ c }: { c: CaseDetail }) {
   const l = c.location;
   const t = useT();
+  const lang = useLang();
   if (l.status !== "ok") {
     return (
       <div className="card p-4" style={{ borderColor: "var(--warning)" }}>
@@ -254,8 +256,8 @@ function LocationCard({ c }: { c: CaseDetail }) {
       <div className="mt-1 text-sm2 text-muted">
         {l.road && <>{l.road} · </>}
         {l.source === "device_gps"
-          ? <>{t("GPS of {device} at {at}", { device: l.device ?? "", at: l.gps_at ? when(l.gps_at) : "?" })}{l.speed_kmh != null && <> · {Math.round(l.speed_kmh)} km/h</>}</>
-          : <>{t("Camera {device}, surveyed {at}", { device: l.device ?? "", at: l.surveyed_at ? when(l.surveyed_at) : "?" })}{l.heading_deg != null && <> · {t("facing {deg}°", { deg: Math.round(l.heading_deg) })}</>}</>}
+          ? <>{t("GPS of {device} at {at}", { device: l.device ?? "", at: l.gps_at ? when(l.gps_at, lang) : "?" })}{l.speed_kmh != null && <> · {Math.round(l.speed_kmh)} km/h</>}</>
+          : <>{t("Camera {device}, surveyed {at}", { device: l.device ?? "", at: l.surveyed_at ? when(l.surveyed_at, lang) : "?" })}{l.heading_deg != null && <> · {t("facing {deg}°", { deg: Math.round(l.heading_deg) })}</>}</>}
       </div>
       {/* Drawn by our server from the state's own map; the location is never sent to an outside map. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -486,13 +488,14 @@ function DecisionCard({ c, reasons, onDone }: { c: CaseDetail; reasons: Record<s
 function Outcome({ c, reasons }: { c: CaseDetail; reasons: Record<string, string> }) {
   const d = c.decisions[c.decisions.length - 1];
   const t = useT();
+  const lang = useLang();
   return (
     <div className="card p-4">
       <div className="label">{t("Outcome")}</div>
       {d ? (
         <p className="text-sm2">
           <span className="font-medium">{t(d.decision === "approve" ? "Approved" : d.decision === "reject" ? "Rejected" : "More evidence asked")}</span>{" "}
-          {t("by {officer} ({badge}) on {date} IST", { officer: d.officer, badge: d.badge_no, date: when(d.decided_at) })}
+          {t("by {officer} ({badge}) on {date} IST", { officer: d.officer, badge: d.badge_no, date: when(d.decided_at, lang) })}
           {d.reason_code && <> · {reasons[d.reason_code] ? t(reasons[d.reason_code]) : d.reason_code}</>}
         </p>
       ) : (
