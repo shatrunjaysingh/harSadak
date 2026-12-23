@@ -52,7 +52,7 @@ Nothing is used for any other purpose: no profiling beyond the repeat-offender l
 | Owner name, address, mobile | VAHAN | **encrypted** (Fernet), decrypted only to print the challan and to send the message | nobody on screen; printed on the challan PDF | with the case |
 | Challan PDF (owner name and address) | generated | evidence store | officers of that area; the owner, with challan number **and** vehicle number | 3 years |
 | Citizen recording | reporter's phone, sealed by the app | evidence store | officers of that area | 90 days unless it becomes a challan |
-| Reporter's mobile | reporter (optional) | **encrypted**; also a keyed hash (stored, not yet used for limits) | nobody | 30 days after the decision |
+| Reporter's mobile | reporter (optional) | **encrypted**; also a keyed hash, so the helpline can find the reporter's own reports by phone | nobody | 30 days after the decision |
 | GPS of patrol vehicles | crew phone | database | supervisors of that area | 30 days |
 | Officer actions | system | hash-chained audit log | auditors and administrators of that area | not deleted |
 | Monthly counts | derived | public page | anyone | not personal |
