@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://localhost:5432/traffic"
     #: Evidence files, named by their SHA-256. Write-once.
     evidence_dir: Path = Path("var/evidence")
+    #: The latest still of each camera (faces blurred), for drawing lanes. Replaced, not kept.
+    snapshot_dir: Path = Path("var/snapshots")
 
     # --- Personal data ---
     #: Encrypts owner names, addresses and phone numbers at rest. Required outside

@@ -45,8 +45,15 @@ class Camera(Base):
     #: A camera on one of our patrol vehicles, and where on it: front · rear · left · right.
     vehicle_id: Mapped[str | None] = mapped_column(ForeignKey("vehicles.id"), nullable=True)
     mount: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    #: Lanes for wrong-side checks, in image pixels: [{"polygon": [[x, y], …], "direction": [dx, dy]}]
+    #: Lanes for wrong-side checks, as fractions of the picture's width and height (0–1), so they
+    #: hold at any resolution: [{"polygon": [[x, y], …], "direction": [dx, dy]}]. The direction is
+    #: the way traffic is allowed to move in that lane, in picture coordinates (y grows downwards).
     lanes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    lanes_by_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    lanes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: The latest still (faces blurred), drawn on to set the lanes: from the camera software or uploaded.
+    snapshot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    snapshot_source: Mapped[str | None] = mapped_column(String(12), nullable=True)  # camera · upload
     #: The latest heartbeat from the camera software: backlog, clock offset, errors.
     health: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

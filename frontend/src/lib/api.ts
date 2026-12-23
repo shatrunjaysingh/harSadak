@@ -108,6 +108,8 @@ export type CaseLocation =
       backfilled?: boolean;
     };
 
+/** A lane as fractions of the picture (0–1), and the way traffic may move in it. */
+export type Lane = { polygon: [number, number][]; direction: [number, number] };
 export type CameraRow = {
   id: string;
   name: string;
@@ -126,6 +128,10 @@ export type CameraRow = {
   surveyed_by: string | null;
   location_status: "surveyed" | "not_surveyed" | "per_frame_gps";
   frames: number;
+  lanes?: Lane[];
+  lanes_at?: string | null;
+  snapshot_at?: string | null;
+  snapshot_source?: string | null;
 };
 
 export type CaseDetail = Omit<CaseSummary, "detections"> & {
@@ -458,6 +464,9 @@ export const adminApi = {
   sendGps: (id: string, fixes: GpsFix[]) =>
     call<{ stored: number }>(`/cameras/${encodeURIComponent(id)}/gps`, { method: "POST", body: JSON.stringify({ fixes }) }),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
+  setLanes: (id: string, lanes: Lane[]) =>
+    call<CameraRow>(`/cameras/${encodeURIComponent(id)}/lanes`, { method: "PUT", body: JSON.stringify({ lanes }) }),
+  uploadSnapshot: (id: string, f: File) => upload<CameraRow>(`/cameras/${encodeURIComponent(id)}/snapshot`, f),
   surveyCamera: (id: string, body: Record<string, unknown>) =>
     call<CameraRow>(`/cameras/${id}/location`, { method: "PUT", body: JSON.stringify(body) }),
 };

@@ -4,6 +4,9 @@ GET  /cameras                    devices in your area, with their location statu
 POST /cameras                    register a device (camera:write)
 PATCH /cameras/{id}              name, place, kind, Rule 167A approval (camera:write)
 PUT  /cameras/{id}/location      the surveyed position, taken at the camera (camera:write)
+GET  /cameras/{id}/snapshot      the latest still, faces blurred (to draw lanes on)
+POST /cameras/{id}/snapshot      upload a still instead, e.g. a photo from the camera's own screen (camera:write)
+PUT  /cameras/{id}/lanes         the lanes and the direction traffic may move in each (camera:write)
 
 A position is recorded with who surveyed it and when, in the audit log with the old
 and the new value. Cases keep the position they were recorded with.
@@ -15,7 +18,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -38,7 +41,9 @@ def out(c: Camera, surveyor: str | None, cases: int) -> dict[str, Any]:
             "accuracy_m": c.location_accuracy_m, "note": c.location_note,
             "surveyed_at": c.surveyed_at.isoformat() if c.surveyed_at else None, "surveyed_by": surveyor,
             "location_status": "per_frame_gps" if mobile else "surveyed" if c.surveyed_at else "not_surveyed",
-            "frames": cases}
+            "frames": cases, "lanes": c.lanes or [],
+            "lanes_at": c.lanes_at.isoformat() if c.lanes_at else None,
+            "snapshot_at": c.snapshot_at.isoformat() if c.snapshot_at else None, "snapshot_source": c.snapshot_source}
 
 
 async def _get(db: DbSession, officer: Officer, camera_id: str) -> Camera:
@@ -171,3 +176,96 @@ async def survey(camera_id: str, body: LocationIn, db: DbSession, officer: Curre
                                "badge": officer.badge_no})
     await db.commit()
     return out(c, officer.full_name, 0)
+
+
+# --- the picture and its lanes ----------------------------------------------------------
+
+def snapshot_path(camera_id: str):
+    from app.config import settings
+
+    return settings.snapshot_dir / f"{camera_id}.jpg"
+
+
+def save_snapshot(c: Camera, jpeg: bytes, source: str) -> None:
+    import os
+
+    path = snapshot_path(c.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(jpeg)
+    os.replace(tmp, path)
+    c.snapshot_at, c.snapshot_source = datetime.now(UTC), source
+
+
+@router.get("/{camera_id}/snapshot")
+async def snapshot(camera_id: str, db: DbSession, officer: CurrentOfficer) -> Response:
+    c = await _get(db, officer, camera_id)
+    path = snapshot_path(c.id)
+    if not c.snapshot_at or not path.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No picture from this camera yet.")
+    return Response(path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{camera_id}/snapshot", dependencies=WRITE)
+async def upload_snapshot(camera_id: str, db: DbSession, officer: CurrentOfficer,
+                          file: UploadFile = File(...)) -> dict[str, Any]:
+    from app.services import face_blur
+
+    c = await _get(db, officer, camera_id)
+    data = await file.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The picture is larger than 8 MB.")
+    try:
+        blurred, _ = face_blur.photo(data)
+    except Exception:  # noqa: BLE001 - not a picture we can read
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That is not a picture (use a JPEG or PNG).")
+    save_snapshot(c, blurred, "upload")
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="camera.snapshot_uploaded",
+                       record_type="camera", record_id=c.id, detail={"camera": c.id, "officer": officer.full_name})
+    await db.commit()
+    return out(c, None, 0)
+
+
+class LaneIn(BaseModel):
+    polygon: list[tuple[float, float]] = Field(min_length=3, max_length=12)
+    direction: tuple[float, float]
+
+
+class LanesIn(BaseModel):
+    lanes: list[LaneIn] = Field(max_length=8)
+
+
+def clean_lanes(lanes: list[LaneIn]) -> list[dict[str, Any]]:
+    out_: list[dict[str, Any]] = []
+    for i, lane in enumerate(lanes, 1):
+        if any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in lane.polygon):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Lane {i}: every corner must be inside the picture.")
+        xs, ys = [p[0] for p in lane.polygon], [p[1] for p in lane.polygon]
+        area = abs(sum(xs[k] * ys[k - 1] - xs[k - 1] * ys[k] for k in range(len(xs)))) / 2
+        if area < 0.002:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Lane {i} is too small: draw around the whole lane.")
+        dx, dy = lane.direction
+        length = (dx * dx + dy * dy) ** 0.5
+        if length < 1e-6:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Lane {i}: show which way traffic moves.")
+        out_.append({"polygon": [[round(x, 4), round(y, 4)] for x, y in lane.polygon],
+                     "direction": [round(dx / length, 4), round(dy / length, 4)]})
+    return out_
+
+
+@router.put("/{camera_id}/lanes", dependencies=WRITE)
+async def set_lanes(camera_id: str, body: LanesIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    c = await _get(db, officer, camera_id)
+    if c.kind in location.MOBILE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "A moving camera has no fixed lanes: wrong-side driving is judged from the vehicle's own movement.")
+    before = len(c.lanes or [])
+    c.lanes = clean_lanes(body.lanes)
+    c.lanes_by_id, c.lanes_at = officer.id, datetime.now(UTC)
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="camera.lanes_set",
+                       record_type="camera", record_id=c.id,
+                       detail={"camera": c.id, "lanes_before": before, "lanes": len(c.lanes),
+                               "snapshot_at": c.snapshot_at.isoformat() if c.snapshot_at else None,
+                               "officer": officer.full_name})
+    await db.commit()
+    return out(c, None, 0)

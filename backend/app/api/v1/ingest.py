@@ -89,6 +89,23 @@ async def heartbeat(body: Heartbeat, db: DbSession, _: Annotated[str, Depends(in
     return live.state(camera)
 
 
+@router.post("/snapshot")
+async def snapshot(db: DbSession, _: Annotated[str, Depends(ingest_service)], camera_id: Annotated[str, Form()],
+                   frame: Annotated[UploadFile, File()]) -> dict[str, str]:
+    """A still from the camera software, faces already blurred there (pipeline/live.py)."""
+    from app.api.v1.cameras import save_snapshot
+
+    camera = await db.get(Camera, camera_id)
+    if camera is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown camera.")
+    data = await frame.read(3 * 1024 * 1024 + 1)
+    if len(data) > 3 * 1024 * 1024 or not data.startswith(b"\xff\xd8"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Send one JPEG under 3 MB.")
+    save_snapshot(camera, data, "camera")
+    await db.commit()
+    return {"ok": "saved"}
+
+
 @router.post("/detections", status_code=201)
 async def ingest_detection(
     db: DbSession,

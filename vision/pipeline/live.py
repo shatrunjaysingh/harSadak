@@ -267,6 +267,7 @@ def process(folder: Path, args, status: Status) -> None:
             print(f"[{datetime.now(IST):%H:%M}] {video.name}: {found} case(s) in {time.time() - t0:.0f} s", flush=True)
         status.last_file = video.name
         state_file.write_text(json.dumps(state, indent=1))
+        snapshot(video, args.camera_id)
         _tidy(video, found, keep, args)
 
 
@@ -301,6 +302,52 @@ def _tidy(video: Path, found: int, keep: Path, args) -> None:
         for old in keep.iterdir():
             if old.stat().st_mtime < cutoff:
                 old.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- the snapshot
+
+SNAPSHOT_EVERY_S = 600
+_last_snapshot = {"at": 0.0}
+
+
+def snapshot(video: Path, camera_id: str) -> bool:
+    """A still of what the camera sees, faces blurred, sent at most every 10 minutes:
+    the administrator draws the lanes on it, and sees that the view has not moved."""
+    if time.time() - _last_snapshot["at"] < SNAPSHOT_EVERY_S:
+        return False
+    try:
+        import cv2
+
+        from .detector import Detector
+        from .faces import FaceBlur
+
+        cap = cv2.VideoCapture(str(video))
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if n > 2:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, n // 2)
+        ok, frame = cap.read()
+        cap.release()
+        if not ok:
+            return False
+        people = [d for d in Detector()(frame) if d.label == "person"]
+        frame = FaceBlur()(frame, people)
+        h, w = frame.shape[:2]
+        if w > 1280:
+            frame = cv2.resize(frame, (1280, int(h * 1280 / w)))
+        ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not ok:
+            return False
+        base = os.environ.get("INGEST_URL", "http://localhost:8010")
+        token = os.environ.get("INGEST_TOKEN", "dev-ingest-token")
+        r = httpx.post(f"{base}/api/v1/ingest/snapshot", data={"camera_id": camera_id, "width": str(w), "height": str(h)},
+                       files={"frame": ("snapshot.jpg", jpg.tobytes(), "image/jpeg")},
+                       headers={"Authorization": f"Bearer {token}"}, timeout=20)
+        _last_snapshot["at"] = time.time()
+        return r.status_code == 200
+    except Exception as e:  # noqa: BLE001 - a snapshot is a convenience, never a reason to stop
+        print(f"snapshot not sent: {type(e).__name__}", file=sys.stderr, flush=True)
+        _last_snapshot["at"] = time.time()
+        return False
 
 
 # ---------------------------------------------------------------- the heartbeat
@@ -356,7 +403,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    camera_id = json.loads(Path(args.camera).read_text())["camera_id"]
+    camera_id = args.camera_id = json.loads(Path(args.camera).read_text())["camera_id"]
     status, clock = Status(), Clock("receiver")
     c = clock.check()
     print(f"Clock: {'%+.0f ms against %s' % (c['offset_ms'], c['ntp_server']) if c else 'time server not reachable: ' + str(clock.error)}")

@@ -67,7 +67,7 @@ async def world():
     async with SessionLocal() as db:
         for path, level in ((st, "state"), (dist, "district"), (z1, "zone"), (z2, "zone")):
             db.add(Jurisdiction(path=path, name=path, level=level))
-        lanes = [{"polygon": [[0, 0], [640, 0], [640, 480], [0, 480]], "direction": [0, 1]}]
+        lanes = [{"polygon": [[0, 0], [1, 0], [1, 1], [0, 1]], "direction": [0, 1]}]
         surveyed = {"lat": 23.36412, "lon": 85.32601, "location_accuracy_m": 5.0, "surveyed_at": datetime.now(UTC)}
         db.add(Camera(id=f"CAM-{s}-1", name="cam 1", place="Zone 1 place", jurisdiction_path=z1, lanes=lanes, **surveyed))
         db.add(Camera(id=f"CAM-{s}-2", name="cam 2", place="Zone 2 place", jurisdiction_path=z2, lanes=lanes, **surveyed))
