@@ -44,7 +44,10 @@ cameras, our roads, Indian one-line and two-line plates.
    1,500 drawn plates with a tiny model built from nothing trained for 40 rounds in 5.5
    minutes (characters right on the scoring set went 5% to 32%), exported to ONNX (input
    128 x 64 RGB uint8, output named "plate"), and `pipeline/plates.py` loaded and ran it.
-   So the steps work; the real run starts from the published weights instead. The
+   So the steps work. Then, from the published weights (`base/cct_s_v2_global.keras`, 17.7
+MB, sha256 dc6db494…c2c8, fetched from the "arg-plates" release), one round on 400 drawn
+plates already read 74% of characters right, against 5% from nothing: the weights load
+into the Indian config, whose missing country head is simply not trained. The
    state's Linux server, or any machine the state controls with a GPU, is the place to
    train, because the crops show vehicle numbers.
 4. **Score and promote:** `python -m training.evaluate data/val.csv --candidate
