@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -142,6 +143,78 @@ async def set_citizen_challans(body: CitizenChallansIn, db: DbSession, officer: 
                                                 offences=body.offences, max_age_days=body.max_age_days)
     except citizen_challans.CitizenChallanError as e:
         raise HTTPException(422, str(e))
+
+
+# --- NIC e-Challan hand-over files --------------------------------------------------
+
+def _batch_out(b) -> dict[str, Any]:
+    return {"id": str(b.id), "number": b.number, "rows": b.rows, "sha256": b.sha256, "status": b.status,
+            "made_at": b.made_at.isoformat(), "uploaded_at": b.uploaded_at.isoformat() if b.uploaded_at else None,
+            "numbered": b.numbered}
+
+
+@router.get("/echallan/batches", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_batches(db: DbSession) -> dict[str, Any]:
+    from app.models import NicBatch
+    from app.services import nic_handover
+
+    rows = (await db.execute(select(NicBatch).order_by(NicBatch.made_at.desc()).limit(50))).scalars()
+    return {"waiting": len(await nic_handover.waiting(db)), "batches": [_batch_out(b) for b in rows]}
+
+
+@router.post("/echallan/batches", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_make_batch(db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import nic_handover
+
+    try:
+        return _batch_out(await nic_handover.make_batch(db, officer))
+    except nic_handover.HandoverError as e:
+        raise HTTPException(409, str(e))
+
+
+async def _batch(db, batch_id: uuid.UUID):
+    from app.models import NicBatch
+
+    b = await db.get(NicBatch, batch_id)
+    if b is None:
+        raise HTTPException(404, "No such file.")
+    return b
+
+
+@router.get("/echallan/batches/{batch_id}/file", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_batch_file(batch_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> Response:
+    from app.services import nic_handover
+
+    b = await _batch(db, batch_id)
+    data = await nic_handover.downloaded(db, b, officer)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{b.number}.zip"',
+                             "Cache-Control": "no-store"})
+
+
+@router.post("/echallan/batches/{batch_id}/uploaded", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_batch_uploaded(batch_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import nic_handover
+
+    try:
+        return _batch_out(await nic_handover.mark_uploaded(db, await _batch(db, batch_id), officer))
+    except nic_handover.HandoverError as e:
+        raise HTTPException(409, str(e))
+
+
+class NicNumbersIn(BaseModel):
+    csv: str = Field(max_length=2_000_000)
+
+
+@router.post("/echallan/batches/{batch_id}/numbers", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_batch_numbers(batch_id: uuid.UUID, body: NicNumbersIn, db: DbSession,
+                            officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import nic_handover
+
+    try:
+        return await nic_handover.record_numbers(db, await _batch(db, batch_id), officer, body.csv)
+    except nic_handover.HandoverError as e:
+        raise HTTPException(409, str(e))
 
 
 # --- areas: pilot and control, for measuring results ---------------------------------

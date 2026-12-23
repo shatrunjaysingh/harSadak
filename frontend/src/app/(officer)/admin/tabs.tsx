@@ -482,6 +482,65 @@ function AreaLine({ a, onSaved }: { a: AreaRow; onSaved: () => void }) {
 
 // --- outbox -------------------------------------------------------------------------
 
+/** NIC e-Challan by file: make, download, upload on the NIC portal, record NIC's numbers. */
+function NicFiles({ onChange }: { onChange: () => void }) {
+  const fn = useCallback(() => adminApi.nicBatches(), []);
+  const { data, load } = useLoad(fn);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [numbersFor, setNumbersFor] = useState<string | null>(null);
+  const run = async (f: () => Promise<unknown>, done: string) => {
+    setMsg(null);
+    try { await f(); if (done) setMsg(done); load(); onChange(); } catch (e) { setMsg((e as Error).message); }
+  };
+  if (!data) return null;
+  return (
+    <div className="card mt-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-medium">Hand-over files for NIC e-Challan</div>
+          <p className="text-sm2 text-muted">{data.waiting} challan{data.waiting === 1 ? "" : "s"} or withdrawal{data.waiting === 1 ? "" : "s"} waiting. The file has no owner details: NIC takes them from VAHAN.</p>
+        </div>
+        <button className="btn-primary" disabled={data.waiting === 0} onClick={() => run(adminApi.nicMake, "File made. Download it and upload it on the NIC e-Challan portal.")}>
+          <FileUp size={15} /> Make a file
+        </button>
+      </div>
+      {data.batches.length > 0 && (
+        <table className="mt-3 w-full text-sm2">
+          <thead><tr className="text-left text-xs2 text-muted"><th className="py-1.5">File</th><th>Rows</th><th>Made</th><th>State</th><th /></tr></thead>
+          <tbody>{data.batches.map((b) => (
+            <tr key={b.id} style={{ borderTop: "1px solid var(--border)" }}>
+              <td className="mono py-1.5">{b.number}</td><td className="tabular-nums">{b.rows}</td><td className="text-muted">{when(b.made_at)}</td>
+              <td><span className={b.status === "ready" ? "badge-warning" : "badge-success"}>
+                {b.status === "ready" ? "Not uploaded" : b.status === "uploaded" ? `Uploaded · ${b.numbered} NIC numbers` : "NIC numbers recorded"}</span></td>
+              <td className="space-x-2 whitespace-nowrap text-right">
+                <a className="btn-ghost" href={`/api/v1/settings/echallan/batches/${b.id}/file`}>Download</a>
+                {b.status === "ready" && <button className="btn-secondary" onClick={() => run(() => adminApi.nicUploaded(b.id), "Recorded as uploaded.")}>I uploaded it</button>}
+                {b.status !== "ready" && <button className="btn-ghost" onClick={() => setNumbersFor(b.id)}>NIC numbers…</button>}
+              </td>
+            </tr>))}</tbody>
+        </table>
+      )}
+      {numbersFor && (
+        <div className="mt-3">
+          <label className="text-sm2">NIC&apos;s export for this file (CSV with our challan number and NIC&apos;s)
+            <input type="file" accept=".csv,text/csv" className="mt-1 block text-sm2" onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const text = await f.text();
+              await run(async () => {
+                const r = await adminApi.nicNumbers(numbersFor, text);
+                setMsg(`${r.recorded} NIC numbers recorded${r.not_in_this_file.length ? `; not in this file: ${r.not_in_this_file.join(", ")}` : ""}.`);
+              }, "");
+              setNumbersFor(null);
+            }} />
+          </label>
+        </div>
+      )}
+      {msg && <p className="mt-2 text-sm2" role="status">{msg}</p>}
+    </div>
+  );
+}
+
 export function OutboxTab() {
   const fn = useCallback(() => adminApi.outbox(), []);
   const { data, load } = useLoad(fn);
@@ -505,6 +564,7 @@ export function OutboxTab() {
       </div>
       <button className="btn-secondary mt-4" onClick={async () => { const r = await adminApi.dispatch(); setMsg(`${r.sent} sent, ${r.held} still waiting${r.failed ? `, ${r.failed} cannot be sent` : ""}.`); load(); }}>Try sending now</button>
       {msg && <span className="ml-3 text-sm2 text-muted">{msg}</span>}
+      <NicFiles onChange={load} />
       <p className="mt-4 text-xs2 text-muted">Messages go through Indicus Chat &amp; Messaging every minute. Who they went to and what they said is not shown here; it is in Indicus&apos;s message log.</p>
       {data && data.recent.length > 0 && (
         <div className="card mt-2 overflow-hidden p-0">

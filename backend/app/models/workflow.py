@@ -36,6 +36,8 @@ class OutboxMessage(Base):
     next_try_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    #: e-Challan in file mode: the hand-over file this challan went in.
+    nic_batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("nic_batches.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -83,3 +85,22 @@ class CrashStat(Base):
     crashes: Mapped[int] = mapped_column(Integer, default=0)
     deaths: Mapped[int] = mapped_column(Integer, default=0)
     two_wheeler_deaths: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class NicBatch(Base):
+    """A hand-over file for NIC e-Challan (file mode): made, downloaded and uploaded to the
+    NIC portal by an officer, then NIC's challan numbers are recorded against ours."""
+
+    __tablename__ = "nic_batches"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    number: Mapped[str] = mapped_column(String(32), unique=True)
+    rows: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    file_evidence_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("evidence_files.id"))
+    status: Mapped[str] = mapped_column(String(12), default="ready")  # ready · uploaded · numbered
+    made_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("officers.id"))
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    uploaded_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("officers.id"), nullable=True)
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    numbered: Mapped[int] = mapped_column(Integer, default=0)

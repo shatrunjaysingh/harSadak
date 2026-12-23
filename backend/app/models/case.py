@@ -135,6 +135,8 @@ class Challan(Base):
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     #: Phase 0: always a demonstration document, never sent to NIC or a citizen.
     demo: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: The challan number NIC e-Challan gave it, once handed over.
+    nic_number: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     #: issued → cancelled (on a successful appeal). Payment is recorded by NIC e-Challan.
     status: Mapped[str] = mapped_column(String(12), default="issued")
 

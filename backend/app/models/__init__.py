@@ -8,10 +8,11 @@ from app.models.officer import Officer
 from app.models.patrol import PatrolSite
 from app.models.report import CitizenReport, ReportFrame, Warning
 from app.models.settings import FeatureSetting, Integration
-from app.models.workflow import Appeal, CrashStat, OutboxMessage, Policy
+from app.models.workflow import Appeal, CrashStat, NicBatch, OutboxMessage, Policy
 
 __all__ = [
     "Appeal",
+    "NicBatch",
     "AuditEntry",
     "Base",
     "Camera",

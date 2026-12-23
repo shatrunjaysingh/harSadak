@@ -275,6 +275,8 @@ export type ReportDetail = Omit<ReportSummary, "frames"> & {
   /** Where the state allows challans from citizen reports: what still stops this one. */
   challan: { turned_on: boolean; problems: string[]; case: { id: string; number: string } | null };
 };
+export type NicBatch = { id: string; number: string; rows: number; sha256: string; status: "ready" | "uploaded" | "numbered";
+  made_at: string; uploaded_at: string | null; numbered: number };
 export type CitizenChallanRules = { on: boolean; notification_ref: string; offences: string[]; max_age_days: number };
 
 export type PatrolPlan = {
@@ -467,6 +469,11 @@ export const adminApi = {
   outbox: () =>
     call<{ counts: { kind: string; status: string; count: number }[]; notes: Record<string, string>; recent: OutboxRow[] }>("/settings/outbox"),
   dispatch: () => call<{ held: number; sent: number; failed?: number }>("/settings/outbox/dispatch", { method: "POST" }),
+  nicBatches: () => call<{ waiting: number; batches: NicBatch[] }>("/settings/echallan/batches"),
+  nicMake: () => call<NicBatch>("/settings/echallan/batches", { method: "POST" }),
+  nicUploaded: (id: string) => call<NicBatch>(`/settings/echallan/batches/${id}/uploaded`, { method: "POST" }),
+  nicNumbers: (id: string, csv: string) =>
+    call<{ recorded: number; not_in_this_file: string[] }>(`/settings/echallan/batches/${id}/numbers`, { method: "POST", body: JSON.stringify({ csv }) }),
   helplineKey: () => call<{ key: string; address: string }>("/settings/integrations/helpline/key", { method: "POST" }),
   audit: (before?: number) => call<{ entries: AuditRow[]; next_before: number | null }>(`/audit/log${before ? `?before=${before}` : ""}`),
   verify: () => call<{ ok: boolean; entries: number; first_bad_seq: number | null }>("/audit/verify"),

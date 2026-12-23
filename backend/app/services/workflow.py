@@ -95,12 +95,15 @@ async def dispatch(db: AsyncSession) -> dict[str, int]:
     for m in rows:
         conn = await integrations.get(db, needs[m.kind])
         m.attempts += 1
-        if conn.mode != "live":
+        if conn.mode == "file":
+            m.status, m.status_note = "held", "Waiting for the next hand-over file (Administration → Outbox)."
+        elif conn.mode != "live":
             m.status, m.status_note = "held", f"Waiting for the {integrations.CONNECTORS[conn.key].name} connection."
         else:
-            # The NIC e-Challan client is written against NIC's specification once the
-            # state has access; until then nothing is sent.
-            m.status, m.status_note = "held", "Connection is set to live, but the sending client is not built yet."
+            # NIC has not published an API for other systems; the client is written against
+            # the specification NIC gives the state. Until then, use File.
+            m.status, m.status_note = "held", ("Live sending needs NIC's API specification, which NIC gives the "
+                                               "state. Until then set the connection to File.")
         counts[m.status] += 1
     await db.commit()
     return counts
