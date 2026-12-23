@@ -60,6 +60,32 @@ async def record(db: AsyncSession, *, actor_type: str, actor_id: str, action: st
     return entry
 
 
+#: One "opened" entry per officer per record in this window. A case page reloads after
+#: every action, and a log full of repeats hides the opens that matter.
+VIEW_WINDOW_MINUTES = 30
+
+
+def who(officer: Any) -> dict[str, str]:
+    """The officer's name and badge, so a reader of the log sees who looked, not an id."""
+    return {"officer": officer.full_name, "badge": officer.badge_no}
+
+
+async def record_view(db: AsyncSession, officer: Any, *, action: str, record_type: str, record_id: str,
+                      detail: dict[str, Any] | None = None) -> AuditEntry | None:
+    """Record that an officer opened a record holding personal data; skip a repeat by the
+    same officer within VIEW_WINDOW_MINUTES. The caller commits."""
+    from datetime import timedelta
+
+    since = datetime.now(UTC) - timedelta(minutes=VIEW_WINDOW_MINUTES)
+    seen = (await db.execute(select(AuditEntry.seq).where(
+        AuditEntry.record_id == str(record_id), AuditEntry.record_type == record_type,
+        AuditEntry.action == action, AuditEntry.actor_id == str(officer.id), AuditEntry.at >= since).limit(1))).first()
+    if seen:
+        return None
+    return await record(db, actor_type="officer", actor_id=str(officer.id), action=action,
+                        record_type=record_type, record_id=str(record_id), detail={**(detail or {}), **who(officer)})
+
+
 @dataclass
 class ChainCheck:
     ok: bool

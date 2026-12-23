@@ -167,6 +167,12 @@ async def _report_or_404(db: DbSession, officer: CurrentOfficer, report_id: uuid
 @router.get("/{report_id}")
 async def report_detail(report_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
     r = await _report_or_404(db, officer, report_id)
+    from app.core import audit
+
+    if await audit.record_view(db, officer, action="report.opened", record_type="report", record_id=str(r.id),
+                               detail={"report": r.reference}):
+        await db.commit()
+        r = await _report_or_404(db, officer, report_id)
     o = OFFENCES[r.violation]
     from app.services import citizen_challans
 
@@ -235,7 +241,7 @@ async def report_frame(report_id: uuid.UUID, evidence_id: uuid.UUID, db: DbSessi
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "This file failed its integrity check.")
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="evidence.viewed",
                        record_type="report", record_id=str(r.id),
-                       detail={"report": r.reference, "sha256": frame.evidence.sha256})
+                       detail={"report": r.reference, "sha256": frame.evidence.sha256, **audit.who(officer)})
     await db.commit()
     return Response(data, media_type="image/jpeg",
                     headers={"Cache-Control": "no-store", "X-Content-SHA256": frame.evidence.sha256})

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import CurrentOfficer, DbSession, require
-from app.core import crypto
+from app.core import audit, crypto
 from app.core.rbac import Permission
 from app.models import Appeal, Case
 from app.services import evidence_store, workflow
@@ -95,6 +95,11 @@ async def list_appeals(db: DbSession, officer: CurrentOfficer, status_: str | No
                     "created_at": a.created_at.isoformat(), "challan": ch.number, "case_id": str(case.id),
                     "case": case.number, "issued_by_me": ch.issued_by == officer.id,
                     "decided_by": a.decided_by.full_name if a.decided_by else None, "note": a.decision_note})
+        if a.statement_encrypted:
+            # The owner's statement is personal data: who read it is recorded against the case.
+            await audit.record_view(db, officer, action="appeal.statement_read", record_type="case",
+                                    record_id=str(case.id), detail={"case": case.number, "challan": ch.number})
+    await db.commit()
     return out
 
 

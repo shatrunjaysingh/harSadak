@@ -51,6 +51,12 @@ async def list_cases(db: DbSession, officer: CurrentOfficer, status_: str | None
 @router.get("/{case_id}")
 async def case_detail(case_id: uuid.UUID, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
     c = await case_or_404(db, officer, case_id)
+    from app.core import audit
+
+    if await audit.record_view(db, officer, action="case.opened", record_type="case", record_id=str(c.id),
+                               detail={"case": c.number}):
+        await db.commit()
+        c = await case_or_404(db, officer, case_id)
     lk = c.lookups[-1] if c.lookups else None
     history = (await db.execute(
         select(AuditEntry).where(AuditEntry.record_type == "case", AuditEntry.record_id == str(c.id))

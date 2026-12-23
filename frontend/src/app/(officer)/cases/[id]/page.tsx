@@ -18,6 +18,8 @@ const ACTION: Record<string, string> = {
   "case.detection_added": "Another frame added",
   "case.plate_checked": "Plate checked against the registry",
   "evidence.viewed": "Evidence opened",
+  "case.opened": "Case opened",
+  "appeal.statement_read": "Owner's appeal read",
   "case.approve": "Approved",
   "case.reject": "Rejected",
   "case.more_evidence": "More evidence asked for",
@@ -121,12 +123,13 @@ export default function CasePage() {
   );
 }
 
-/** Opening the same evidence several times in a row is one line, with a count. */
+/** The same officer opening the case or its evidence several times in a row is one line, with a count. */
 function collapse(history: CaseDetail["history"]) {
   const out: { h: CaseDetail["history"][number]; times: number }[] = [];
   for (const h of history) {
     const last = out[out.length - 1];
-    if (last && last.h.action === h.action && h.action === "evidence.viewed") last.times += 1;
+    if (last && last.h.action === h.action && last.h.detail.officer === h.detail.officer
+        && (h.action === "evidence.viewed" || h.action === "case.opened")) last.times += 1;
     else out.push({ h, times: 1 });
   }
   return out;

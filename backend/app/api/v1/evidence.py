@@ -23,7 +23,7 @@ async def _send(db: DbSession, ev: EvidenceFile, officer: CurrentOfficer, case: 
     except evidence_store.EvidenceIntegrityError:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "This file failed its integrity check.")
     await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="evidence.viewed",
-                       record_type="case", record_id=str(case.id), detail={"case": case.number, "sha256": ev.sha256})
+                       record_type="case", record_id=str(case.id), detail={"case": case.number, "sha256": ev.sha256, **audit.who(officer)})
     await db.commit()
     headers = {"X-Content-SHA256": ev.sha256, "Cache-Control": "no-store"}
     if filename:
