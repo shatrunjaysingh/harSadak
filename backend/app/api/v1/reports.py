@@ -239,3 +239,21 @@ async def report_frame(report_id: uuid.UUID, evidence_id: uuid.UUID, db: DbSessi
     await db.commit()
     return Response(data, media_type="image/jpeg",
                     headers={"Cache-Control": "no-store", "X-Content-SHA256": frame.evidence.sha256})
+
+
+_dash_hits: dict[str, deque] = defaultdict(deque)
+
+
+@public.get("/dashboard")
+async def dashboard(request: Request, db: DbSession) -> dict[str, Any]:
+    """Monthly counts for the public: no login, counts only (see services/public_stats)."""
+    from app.services import public_stats
+
+    ip = request.client.host if request.client else "?"
+    q, now = _dash_hits[ip], time.monotonic()
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= 300:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests from here. Try again later.")
+    q.append(now)
+    return await public_stats.public(db)

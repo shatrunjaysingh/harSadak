@@ -330,7 +330,19 @@ export const reportsApi = {
 };
 
 /** No account: the public side. Nothing here sets or needs a cookie. */
+export type DashboardRow = {
+  month: string; district: string; offence: string;
+  found: number; rejected: number; challans: number; cancelled: number; paid: number;
+  fines_inr: number; paid_inr: number; appeals: number; appeals_cancelled: number; citizen_reports: number;
+};
+export type Dashboard =
+  | { published: false }
+  | { published: true; state: string; as_of: string; demo: boolean; note: string;
+      districts: Record<string, string>; offences: Record<string, { label: string; label_hi: string; section: string }>;
+      rows: DashboardRow[] };
+
 export const publicApi = {
+  dashboard: () => call<Dashboard>("/public/dashboard"),
   time: () => call<{ ms: number }>("/public/time"),
   areas: () => call<Area[]>("/public/areas"),
   violations: () => call<Record<string, { label: string; label_hi: string }>>("/public/violations"),
@@ -508,6 +520,11 @@ export const adminApi = {
   sendGps: (id: string, fixes: GpsFix[]) =>
     call<{ stored: number }>(`/cameras/${encodeURIComponent(id)}/gps`, { method: "POST", body: JSON.stringify({ fixes }) }),
   createCamera: (body: Record<string, string>) => call<CameraRow>("/cameras", { method: "POST", body: JSON.stringify(body) }),
+  publicDashboard: () => call<{ on: boolean; note: string }>("/settings/policies/public-dashboard"),
+  setPublicDashboard: (on: boolean, note: string) =>
+    call<{ on: boolean; note: string }>("/settings/policies/public-dashboard", { method: "PUT", body: JSON.stringify({ on, note }) }),
+  nicPayments: (csv: string) =>
+    call<{ recorded: number; not_found: string[]; unreadable_rows: number }>("/settings/echallan/payments", { method: "POST", body: JSON.stringify({ csv }) }),
   setZones: (id: string, zones: Zones) =>
     call<CameraRow>(`/cameras/${encodeURIComponent(id)}/zones`, { method: "PUT", body: JSON.stringify(zones) }),
   setLanes: (id: string, lanes: Lane[]) =>

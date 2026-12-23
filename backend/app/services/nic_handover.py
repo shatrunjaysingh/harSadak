@@ -218,3 +218,52 @@ async def record_numbers(db: AsyncSession, batch: NicBatch, officer: Officer, da
                                "officer": officer.full_name})
     await db.commit()
     return {"recorded": done, "not_in_this_file": unknown[:20]}
+
+
+async def record_payments(db: AsyncSession, officer: Officer, data: str) -> dict[str, Any]:
+    """NIC's payment report: a CSV naming each challan (ours or NIC's number), the day it
+    was paid and the amount. Collection happens in NIC; we only record what it reports,
+    for the public dashboard and the results."""
+    from datetime import date
+
+    reader = csv.reader(io.StringIO(data.strip()))
+    lines = [r for r in reader if r and any(c.strip() for c in r)]
+    if len(lines) < 2:
+        raise HandoverError("The file needs a header row and at least one payment.")
+    head = [c.strip().lower() for c in lines[0]]
+
+    def col(*names: str) -> int | None:
+        return next((i for i, c in enumerate(head) if any(n in c for n in names)), None)
+
+    num, paid, amount = col("challan", "reference", "number"), col("paid_on", "paid on", "date", "paid_at"), col("amount", "paid_inr")
+    if num is None or paid is None or amount is None:
+        raise HandoverError("The header must name the challan number, the day paid and the amount.")
+    recorded, unknown, bad = 0, [], 0
+    for r in lines[1:]:
+        if len(r) <= max(num, paid, amount):
+            bad += 1
+            continue
+        ref = r[num].strip()
+        ch = (await db.execute(select(Challan).where(
+            (Challan.number == ref.upper()) | (Challan.nic_number == ref)))).scalars().first()
+        if ch is None:
+            unknown.append(ref[:40])
+            continue
+        try:
+            day = date.fromisoformat(r[paid].strip()[:10])
+            inr = int(float(r[amount].strip().replace(",", "")))
+        except ValueError:
+            bad += 1
+            continue
+        if inr <= 0 or inr > 100_000:
+            bad += 1
+            continue
+        ch.paid_at = datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
+        ch.paid_inr = inr
+        recorded += 1
+    await audit.record(db, actor_type="officer", actor_id=str(officer.id), action="nic.payments_recorded",
+                       record_type="integration", record_id="echallan",
+                       detail={"recorded": recorded, "unknown": len(unknown), "unreadable": bad,
+                               "officer": officer.full_name})
+    await db.commit()
+    return {"recorded": recorded, "not_found": unknown[:20], "unreadable_rows": bad}

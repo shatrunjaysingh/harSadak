@@ -120,6 +120,28 @@ async def set_policies(body: PoliciesIn, db: DbSession, officer: CurrentOfficer)
     return await get_policies(db, officer)
 
 
+class PublicDashboardIn(BaseModel):
+    on: bool
+    note: str = Field("", max_length=300)
+
+
+@router.get("/policies/public-dashboard")
+async def get_public_dashboard(db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import public_stats
+
+    return await public_stats.rules(db)
+
+
+@router.put("/policies/public-dashboard", dependencies=[Depends(require(Permission.FEATURE_WRITE))])
+async def set_public_dashboard(body: PublicDashboardIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import public_stats
+
+    try:
+        return await public_stats.set_rules(db, officer, on=body.on, note=body.note)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+
+
 class CitizenChallansIn(BaseModel):
     on: bool
     notification_ref: str = Field("", max_length=200)
@@ -204,6 +226,18 @@ async def nic_batch_uploaded(batch_id: uuid.UUID, db: DbSession, officer: Curren
 
 class NicNumbersIn(BaseModel):
     csv: str = Field(max_length=2_000_000)
+
+
+@router.post("/echallan/payments", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])
+async def nic_payments(body: NicNumbersIn, db: DbSession, officer: CurrentOfficer) -> dict[str, Any]:
+    from app.services import nic_handover
+
+    if "/" in officer.jurisdiction_path:
+        raise HTTPException(403, "Only a state-level administrator records NIC's payment report.")
+    try:
+        return await nic_handover.record_payments(db, officer, body.csv)
+    except nic_handover.HandoverError as e:
+        raise HTTPException(422, str(e))
 
 
 @router.post("/echallan/batches/{batch_id}/numbers", dependencies=[Depends(require(Permission.INTEGRATION_WRITE))])

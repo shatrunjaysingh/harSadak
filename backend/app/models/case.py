@@ -142,6 +142,9 @@ class Challan(Base):
     nic_number: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     #: issued → cancelled (on a successful appeal). Payment is recorded by NIC e-Challan.
     status: Mapped[str] = mapped_column(String(12), default="issued")
+    #: Paid, as NIC e-Challan reports it (collection happens there, never here).
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_inr: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     case: Mapped[Case] = relationship(back_populates="challan")
     pdf: Mapped[EvidenceFile] = relationship(lazy="selectin")

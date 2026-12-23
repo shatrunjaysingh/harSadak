@@ -317,6 +317,70 @@ function IradFiles() {
 // --- rules and modules ---------------------------------------------------------------
 
 /** Challans from citizen recordings: off until the state's notification allows them. */
+function PublicDashboardCard() {
+  const { officer } = useOfficer();
+  const [r, setR] = useState<{ on: boolean; note: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => { adminApi.publicDashboard().then(setR, () => setR(null)); }, []);
+  if (!r) return null;
+  const state = officer && !officer.jurisdiction_path.includes("/");
+  const save = async (on: boolean) => {
+    setMsg(null);
+    try { setR(await adminApi.setPublicDashboard(on, r.note)); setMsg("Saved. The public page updates within 10 minutes."); } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <div className="card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-medium">Public dashboard</div>
+        <span className={r.on ? "badge-success" : "badge"}>{r.on ? "Published" : "Not published"}</span>
+      </div>
+      <p className="text-sm2 text-muted">
+        Monthly counts for anyone to see at <a className="underline" href="/dashboard" target="_blank" rel="noreferrer">/dashboard</a>:
+        violations found, rejected by officers, challans issued and cancelled, paid and collected (from NIC&apos;s payment
+        report), by district and offence. Counts only: no vehicle number, camera, place finer than a district, or person.
+      </p>
+      <label className="mt-3 block text-sm2">A note shown on the page (optional)
+        <input className="input mt-1" value={r.note} disabled={!state} maxLength={300} onChange={(e) => setR({ ...r, note: e.target.value })}
+          placeholder="e.g. Pilot in Ranchi and Jamshedpur from January 2027." />
+      </label>
+      {state ? (
+        <div className="mt-3 flex gap-2">
+          <button className={r.on ? "btn-secondary" : "btn-primary"} onClick={() => save(!r.on)}>{r.on ? "Stop publishing" : "Publish"}</button>
+          {r.on && <button className="btn-ghost" onClick={() => save(true)}>Save note</button>}
+        </div>
+      ) : <p className="mt-2 text-xs2 text-muted">Only a state-level administrator can publish it.</p>}
+      {msg && <p className="mt-2 text-sm2 text-muted">{msg}</p>}
+    </div>
+  );
+}
+
+function NicPayments() {
+  const { officer } = useOfficer();
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!officer || officer.jurisdiction_path.includes("/")) return null;
+  async function upload(f: File | undefined) {
+    if (!f) return;
+    setMsg(null);
+    try {
+      const r = await adminApi.nicPayments(await f.text());
+      setMsg(`${r.recorded} payments recorded${r.not_found.length ? `; not ours or not found: ${r.not_found.join(", ")}` : ""}${r.unreadable_rows ? `; ${r.unreadable_rows} rows unreadable` : ""}.`);
+    } catch (e) { setMsg((e as Error).message); }
+  }
+  return (
+    <div className="card mt-4 p-4">
+      <div className="font-medium">Payments reported by NIC</div>
+      <p className="text-sm2 text-muted">
+        Fines are paid on NIC e-Challan, never here. Upload NIC&apos;s payment report as CSV with a header naming the challan
+        number (ours or NIC&apos;s), the day paid and the amount. It feeds the results and the public dashboard.
+      </p>
+      <label className="btn-secondary mt-3 inline-flex cursor-pointer">Upload payment report
+        <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
+      </label>
+      {msg && <p className="mt-2 text-sm2 text-muted">{msg}</p>}
+    </div>
+  );
+}
+
 function CitizenChallansCard() {
   const { officer } = useOfficer();
   const [r, setR] = useState<CitizenChallanRules | null>(null);
@@ -394,6 +458,7 @@ export function RulesTab() {
         </div>
       </div>
       <CitizenChallansCard />
+      <PublicDashboardCard />
       {features.data?.map((f) => (
         <div key={f.key} className="card flex items-center justify-between gap-4 p-4">
           <div><div className="font-medium">{f.label}</div><div className="text-sm2 text-muted">{f.description}</div></div>
@@ -566,6 +631,7 @@ export function OutboxTab() {
       <button className="btn-secondary mt-4" onClick={async () => { const r = await adminApi.dispatch(); setMsg(`${r.sent} sent, ${r.held} still waiting${r.failed ? `, ${r.failed} cannot be sent` : ""}.`); load(); }}>Try sending now</button>
       {msg && <span className="ml-3 text-sm2 text-muted">{msg}</span>}
       <NicFiles onChange={load} />
+      <NicPayments />
       <p className="mt-4 text-xs2 text-muted">Messages go through Indicus Chat &amp; Messaging every minute. Who they went to and what they said is not shown here; it is in Indicus&apos;s message log.</p>
       {data && data.recent.length > 0 && (
         <div className="card mt-2 overflow-hidden p-0">
