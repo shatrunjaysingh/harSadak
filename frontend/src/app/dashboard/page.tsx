@@ -136,7 +136,7 @@ function Figures({ d, district, setDistrict, month, setMonth }: {
           <li><b>Rejected</b>: an officer looked and found no violation, or not enough evidence. No challan is ever issued without an officer.</li>
           <li><b>Paid</b> and <b>collected</b>: as NIC e-Challan reports it, for challans issued that month. Payment is made on NIC, never here.</li>
           <li>Citizen reports received: {n(t.citizen_reports)}. Appeals: {n(t.appeals)}, of which {n(t.appeals_cancelled)} cancelled the challan.</li>
-          <li>Counts only. No vehicle number, place finer than a district, camera or person is published.</li>
+          <li>Counts only. No vehicle number, place finer than a district, camera or person is published. <Link className="underline" href="/privacy">Privacy notice</Link>.</li>
         </ul>
       </div>
     </>

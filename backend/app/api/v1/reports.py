@@ -257,3 +257,16 @@ async def dashboard(request: Request, db: DbSession) -> dict[str, Any]:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests from here. Try again later.")
     q.append(now)
     return await public_stats.public(db)
+
+
+@public.get("/privacy")
+async def privacy(db: DbSession) -> dict[str, Any]:
+    """What the privacy notice needs that changes per state: who is responsible, who to
+    complain to, and the retention periods actually in force."""
+    from app.services import integrations, retention
+
+    return {"two_step_sign_in": await integrations.feature_on(db, "two_step_sign_in"), "fiduciary": settings.privacy_fiduciary, "grievance": {
+                "officer": settings.privacy_grievance_officer, "email": settings.privacy_grievance_email,
+                "phone": settings.privacy_grievance_phone},
+            "updated": settings.privacy_notice_updated, "retention_days": await retention.rules(db),
+            "gps_keep_days": settings.gps_keep_days, "product": settings.product_name}

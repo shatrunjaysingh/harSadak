@@ -242,6 +242,11 @@ export default function ReportPage() {
         </div>
 
         {error && <p className="text-base2 text-danger" role="alert">{error}</p>}
+        <p className="text-xs2 text-muted">
+          By sending, you agree that your recording, its place and time, and your phone number if you gave one are used to act
+          on this report and tell you the outcome. Your phone number is deleted soon after; the vehicle owner is never told who
+          reported. <Link className="underline" href="/privacy">Privacy notice</Link>.
+        </p>
         <button className="btn-primary w-full" disabled={busy || !ok}>{busy ? "Sending…" : "Send report"}</button>
         <p className="text-xs2 text-muted">
           Please do not put yourself at risk to take a photo, and never while driving. False reports are an offence.

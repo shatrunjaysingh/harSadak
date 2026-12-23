@@ -41,7 +41,7 @@ export default function ChallanPage() {
           <input className="input mono uppercase" placeholder="Vehicle number" value={plate} onChange={(e) => setPlate(e.target.value)} required aria-label="Vehicle number" />
           <button className="btn-primary">Open</button>
         </form>
-        <p className="mt-2 text-xs2 text-muted">Both are needed, so nobody else can open your challan with the number alone.</p>
+        <p className="mt-2 text-xs2 text-muted">Both are needed, so nobody else can open your challan with the number alone. <Link className="underline" href="/privacy">How your data is used</Link>.</p>
         {error && <p className="mt-4 text-danger" role="alert">{error}</p>}
 
         {c && (

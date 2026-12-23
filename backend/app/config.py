@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     #: The product's name, shown in the UI and on documents. Kept in one place
     #: because the name is provisional.
     product_name: str = "HarSadak"
+    #: For the privacy notice (/privacy): the department that decides why and how this
+    #: data is used (the Data Fiduciary under the DPDP Act), and its grievance officer.
+    privacy_fiduciary: str = ""
+    privacy_grievance_officer: str = ""
+    privacy_grievance_email: str = ""
+    privacy_grievance_phone: str = ""
+    privacy_notice_updated: str = "2026-12-23"
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
     #: Where the public pages are (owner portal, citizen reports): put in messages.

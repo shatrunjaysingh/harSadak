@@ -362,6 +362,8 @@ export type Dashboard =
 
 export const publicApi = {
   dashboard: () => call<Dashboard>("/public/dashboard"),
+  privacy: () => call<{ two_step_sign_in: boolean; fiduciary: string; grievance: { officer: string; email: string; phone: string }; updated: string;
+    retention_days: Record<string, number>; gps_keep_days: number; product: string }>("/public/privacy"),
   time: () => call<{ ms: number }>("/public/time"),
   areas: () => call<Area[]>("/public/areas"),
   violations: () => call<Record<string, { label: string; label_hi: string }>>("/public/violations"),

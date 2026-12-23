@@ -62,6 +62,11 @@ BACKUP_DIR=/backup/traffic
 SNAPSHOT_DIR=${DATA}/snapshots
 # The addresses people and Indicus reach this server at (https).
 PUBLIC_WEB_URL=https://CHANGE-ME.example.gov.in
+# The privacy notice (/privacy): the responsible department and its grievance officer.
+PRIVACY_FIDUCIARY="CHANGE-ME: e.g. Transport Department, Government of Jharkhand"
+PRIVACY_GRIEVANCE_OFFICER="CHANGE-ME: name and designation"
+PRIVACY_GRIEVANCE_EMAIL=CHANGE-ME@example.gov.in
+PRIVACY_GRIEVANCE_PHONE=CHANGE-ME
 PUBLIC_API_URL=https://CHANGE-ME.example.gov.in
 # Challans stay demonstrations until the state has signed off NIC e-Challan and the Rule 167A approvals.
 DEMO_MODE=true
@@ -94,7 +99,7 @@ systemctl restart traffic-api.service traffic-web.service
 
 echo
 echo "Installed. Next:"
-echo " 1. Set PUBLIC_WEB_URL and PUBLIC_API_URL in $ETC/api.env, then: systemctl restart traffic-api"
+echo " 1. Set PUBLIC_WEB_URL, PUBLIC_API_URL and the PRIVACY_* lines in $ETC/api.env, then: systemctl restart traffic-api"
 echo " 2. Put TLS in front (deploy/nginx.conf), and open only 443 to the outside."
 echo " 3. On the camera server: systemctl start traffic-camera-manager"
 echo " 4. Hide other users' processes (the camera stream password is on ffmpeg's command line):"
