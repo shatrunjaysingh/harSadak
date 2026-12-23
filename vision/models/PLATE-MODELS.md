@@ -37,12 +37,16 @@ cameras, our roads, Indian one-line and two-line plates.
 3. **Train:** `training/train.sh data/`. Fine-tunes the published reader
    (`cct_s_v2_global`, MIT) with `fast-plate-ocr train --weights-path`, using
    `training/india_plates.yaml`, which matches what the cameras feed the reader
-   (128 x 64 RGB, 10 characters). Needs `fast-plate-ocr[train]` and a Keras backend
-   (TensorFlow, JAX or PyTorch), plus the release's model config and weights in
-   `training/base/`, in a separate environment. The script downloads nothing. Not
-   checked yet: whether this Mac (Intel, macOS 15) has wheels for any backend. The
-   state's Linux server, or any machine the state controls with a GPU, is the place
-   to train anyway, because the crops show vehicle numbers.
+   (128 x 64 RGB, 10 characters). Needs the separate environment pinned in
+   `training/requirements-train.txt` (fast-plate-ocr 1.1.0 with TensorFlow 2.16.2,
+   Python 3.11), plus the release's model config and weights in `training/base/`. The
+   script downloads nothing. **Checked 23 Dec 2026 on this Intel Mac:** a practice run on
+   1,500 drawn plates with a tiny model built from nothing trained for 40 rounds in 5.5
+   minutes (characters right on the scoring set went 5% to 32%), exported to ONNX (input
+   128 x 64 RGB uint8, output named "plate"), and `pipeline/plates.py` loaded and ran it.
+   So the steps work; the real run starts from the published weights instead. The
+   state's Linux server, or any machine the state controls with a GPU, is the place to
+   train, because the crops show vehicle numbers.
 4. **Score and promote:** `python -m training.evaluate data/val.csv --candidate
    runs/.../plate_reader_india.onnx --promote`. Replaces `plate_reader.onnx` only if
    the candidate is right on at least 2 points more of the held-out crops, is not worse

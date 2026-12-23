@@ -1,0 +1,10 @@
+# The training environment (never the cameras' one). Tested 23 Dec 2026 on an Intel Mac,
+# Python 3.11: a practice run trained, exported to ONNX, and pipeline/plates.py read it.
+#   uv venv -p 3.11 training/.venv-train
+#   VIRTUAL_ENV=training/.venv-train uv pip install -r training/requirements-train.txt
+fast-plate-ocr[train,onnx]==1.1.0
+# TensorFlow 2.16 (the newest with an Intel-Mac build) needs NumPy 1: Keras 3.11+ does not
+# train with it, and ONNX 1.17+ needs a newer ml_dtypes than TensorFlow allows.
+tensorflow==2.16.2
+keras==3.10.0
+onnx==1.16.2

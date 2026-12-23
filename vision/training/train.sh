@@ -4,11 +4,11 @@
 #   training/train.sh data/            (data/ made by: python -m training.prepare <zip> data/)
 #
 # Needs, in a separate environment (never the cameras' one), installed by an operator who
-# has approved the download (about 400 MB, 2 GB on disk):
+# has approved the download (about 400 MB, 2 GB on disk), pinned in requirements-train.txt:
 #   uv venv -p 3.11 training/.venv-train && VIRTUAL_ENV=training/.venv-train \
-#     uv pip install "fast-plate-ocr[train,onnx]==1.1.0"
+#     uv pip install -r training/requirements-train.txt
 # Python 3.11: on an Intel Mac newer releases need ai-edge-litert, which has no build there
-# for 3.12. It brings TensorFlow 2.16.2 as the Keras backend.
+# for 3.12. TensorFlow is the Keras backend.
 # And, from github.com/ankandrew/fast-plate-ocr releases, tag "arg-plates" (MIT), in
 # vision/training/base/ (about 18 MB):
 #   cct_s_v2_global_model_config.yaml   the model's architecture
@@ -50,7 +50,8 @@ fast-plate-ocr train \
   --epochs "$EPOCHS" --batch-size "$BATCH" \
   --output-dir "$OUT"
 
-BEST=$(ls -t "$OUT"/**/*.keras "$OUT"/*.keras 2>/dev/null | head -1)
+# The trainer writes OUT/<time>/best.keras (best on the scoring set) and last.keras.
+BEST=$(ls -t "$OUT"/*/best.keras | head -1)
 fast-plate-ocr export --model "$BEST" --plate-config-file training/india_plates.yaml --format onnx
 ONNX=$(ls -t "$(dirname "$BEST")"/*.onnx | head -1)
 cp "$ONNX" "$OUT/plate_reader_india.onnx"
