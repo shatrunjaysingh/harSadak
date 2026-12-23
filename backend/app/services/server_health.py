@@ -38,6 +38,7 @@ REPEAT = timedelta(hours=24)
 LABELS = {
     "disk": "Disk space", "backup": "Backup", "restore": "Restore drill", "sending": "Messages to people", "nic_files": "NIC hand-over files",
     "payments": "NIC payment report", "manager": "Camera manager", "audit": "Audit log",
+    "fonts": "Challan notice fonts",
 }
 
 
@@ -123,6 +124,13 @@ async def checks(db: AsyncSession, now: datetime, state: dict[str, Any]) -> dict
         last = await _last(db, "camera.manager_read")
         out["manager"] = (last is not None and now - last <= timedelta(minutes=10),
                           f"last asked {_age(last, now) if last and now - last > timedelta(hours=1) else 'recently' if last else 'never'}")
+
+    # the owner's notice in Hindi (and Santali) needs its fonts on this server
+    from app.services import notice
+
+    gone = notice.missing()
+    out["fonts"] = (not gone, "Hindi and Latin fonts found" if not gone
+                    else "fonts missing: install the fonts-noto-core package")
 
     # audit chain, once a day
     a = state.get("audit") or {}

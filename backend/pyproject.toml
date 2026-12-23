@@ -13,6 +13,8 @@ dependencies = [
     "python-multipart>=0.0.18",
     "pyjwt>=2.10",
     "reportlab>=4.2",
+    # Joins Devanagari and Ol Chiki letters on the challan notice (services/notice.py).
+    "uharfbuzz>=0.57",
     "httpx>=0.28",
     "pillow>=11.0",
     "cryptography>=44",

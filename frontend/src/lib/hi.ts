@@ -840,6 +840,7 @@ export const HI: Record<string, string> = {
   "Reset password": "पासवर्ड रीसेट करें",
   "Reset two-step sign-in (lost phone)": "दो-चरण लॉगिन रीसेट करें (फ़ोन खो गया)",
   "Restore drill": "रीस्टोर अभ्यास",
+  "Challan notice fonts": "चालान सूचना के फ़ॉन्ट",
   "Reward claimed by reporter": "सूचनादाता ने पुरस्कार का दावा किया",
   "Reward payment list made": "पुरस्कार भुगतान सूची बनी",
   "Rewards": "पुरस्कार",

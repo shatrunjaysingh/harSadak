@@ -89,6 +89,9 @@ class Settings(BaseSettings):
 
     #: Phase 0 makes demonstration documents only; every challan PDF says so.
     demo_mode: bool = True
+    #: Print the Santali (Ol Chiki) owner's notice. Only once services/notice.SANTALI has
+    #: been written and checked by a Santali speaker.
+    notice_santali: bool = False
 
 
 @lru_cache

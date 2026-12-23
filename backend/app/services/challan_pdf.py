@@ -115,6 +115,14 @@ class _Doc:
                 self.c.drawString(M + 50 * mm, self.y - size, ln)
                 self.y -= size + 4
 
+    def flow(self, para, space_before: float = 0) -> None:
+        """A Paragraph (wrapped, and shaped for Indian scripts), moved to a new page if needed."""
+        _, h = para.wrap(W - 2 * M, H)
+        self._need(h + space_before)
+        self.y -= space_before
+        para.drawOn(self.c, M, self.y - h)
+        self.y -= h + 3
+
     def gap(self, h: float = 6) -> None:
         self.y -= h
 
@@ -144,7 +152,7 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
            decided_at: datetime, frame: bytes, boxes: list[dict[str, Any]], evidence_hashes: list[str],
            demo: bool, where: dict[str, Any], map_png: bytes | None = None, map_note: str = "",
            when: dict[str, Any] | None = None, more_frames: list[tuple[bytes, list[dict[str, Any]], str]] | None = None,
-           frame_caption: str = "") -> bytes:
+           frame_caption: str = "", notice_facts: Any = None, notice_santali: bool = False) -> bytes:
     from app.services import frame_clock, location
 
     coords = location.text(where)
@@ -231,6 +239,13 @@ def render(*, number: str, case_number: str, offence: Offence, plate: str, recor
     else:
         d.para("The violation was detected by an automated system and reviewed by the officer named above, "
                "who approved this challan. The system does not issue challans on its own.", 9)
+
+    if notice_facts is not None:
+        from app.services import notice
+
+        d.page()
+        for kind, para in notice.paragraphs(notice_facts, with_santali=notice_santali):
+            d.flow(para, 6 if kind == "heading" else 0)
 
     d.page()
     d.heading("DRAFT - Certificate under Section 63, Bharatiya Sakshya Adhiniyam 2023", 13)

@@ -40,6 +40,7 @@ from app.services import (
     frame_clock,
     integrations,
     location,
+    notice,
     vehicle_registry,
 )
 
@@ -293,6 +294,8 @@ async def decide(db: AsyncSession, case: Case, officer: Officer, *, decision: st
 
 async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: OfficerDecision,
                         lk: VehicleLookup) -> Challan:
+    from app.services import workflow  # here: workflow imports this module's neighbours
+
     demo = settings.demo_mode
     offence = OFFENCES[case.violation]
     best = max(case.detections, key=lambda x: x.confidence)
@@ -328,6 +331,12 @@ async def _make_challan(db: AsyncSession, case: Case, officer: Officer, dec: Off
         officer={"full_name": officer.full_name, "designation": officer.designation, "badge_no": officer.badge_no},
         decided_at=dec.decided_at, frame=frame, boxes=boxes, frame_caption=caption, more_frames=more,
         evidence_hashes=dec.evidence_hashes, demo=demo,
+        notice_facts=notice.Facts(
+            number=number, plate=case.plate or "", offence_en=offence.label, offence_hi=offence.label_hi,
+            section=offence.section, fine_inr=offence.fine_inr, observed_at=case.observed_at,
+            place=(await db.get(CitizenReport, case.report_id)).place if case.report_id else cam.place,
+            pay_url=workflow.PAY_URL, portal_url=f"{settings.public_web_url.rstrip('/')}/challan"),
+        notice_santali=settings.notice_santali,
     )
     ev = await evidence_store.store(db, pdf, kind="challan_pdf", mime="application/pdf")
     ch = Challan(case_id=case.id, number=number, offence=offence.label, mv_act_section=offence.section,

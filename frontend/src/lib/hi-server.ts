@@ -240,4 +240,6 @@ export const HI_SERVER: Record<string, string> = {
   "{} server: {} is OK again ({}).": "{1} सर्वर: {2} फिर से ठीक है ({3})।",
   "{} waiting over an hour, {} failed today": "{1} एक घंटे से अधिक प्रतीक्षा में, आज {2} विफल",
   "{}: between {} and {} days.": "{1}: {2} से {3} दिन के बीच।",
+  "Hindi and Latin fonts found": "हिंदी और लैटिन फ़ॉन्ट मौजूद हैं",
+  "fonts missing: install the fonts-noto-core package": "फ़ॉन्ट नहीं मिले: fonts-noto-core पैकेज इंस्टॉल करें",
 };

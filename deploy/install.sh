@@ -21,7 +21,7 @@ APP=/opt/traffic DATA=/srv/traffic ETC=/etc/traffic
 
 echo "== packages"
 apt-get update -q
-apt-get install -y -q postgresql ffmpeg nodejs npm openssl rsync
+apt-get install -y -q postgresql ffmpeg nodejs npm openssl rsync fonts-noto-core  # fonts: the challan's Hindi and Santali notice
 
 echo "== users and folders"
 id traffic >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin traffic
