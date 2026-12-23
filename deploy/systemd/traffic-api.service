@@ -8,6 +8,8 @@ User=traffic
 Group=traffic
 WorkingDirectory=/opt/traffic/backend
 EnvironmentFile=/etc/traffic/api.env
+# The background jobs run in traffic-worker.service, not here.
+Environment=RUN_BACKGROUND_JOBS=false
 ExecStartPre=/opt/traffic/backend/.venv/bin/alembic upgrade head
 ExecStart=/opt/traffic/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --proxy-headers --workers 1
 Restart=always

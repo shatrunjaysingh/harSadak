@@ -1,0 +1,28 @@
+[Unit]
+Description=Traffic enforcement background jobs (messages, alerts, health, retention, rewards)
+After=network-online.target postgresql.service traffic-api.service
+Wants=network-online.target
+
+[Service]
+User=traffic
+Group=traffic
+WorkingDirectory=/opt/traffic/backend
+EnvironmentFile=/etc/traffic/api.env
+# Exactly one worker; the API runs none (RUN_BACKGROUND_JOBS=false in both).
+Environment=RUN_BACKGROUND_JOBS=false
+ExecStart=/opt/traffic/backend/.venv/bin/python -m app.worker
+Restart=always
+RestartSec=5
+# Hardening: it reads its code, writes only its data folders.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/traffic
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

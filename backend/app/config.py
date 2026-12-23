@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     #: Camera detections handled at once. More wait up to INGEST_WAIT_S, then get 503 and
     #: the camera sends again later: officers' screens always keep connections.
     ingest_concurrency: int = 8
+    #: The background jobs (app/worker.py) inside the API process. On a server they run as
+    #: their own service (traffic-worker) and the API sets this false.
+    run_background_jobs: bool = True
     ingest_wait_s: float = 2.0
     #: Evidence files, named by their SHA-256. Write-once.
     evidence_dir: Path = Path("var/evidence")

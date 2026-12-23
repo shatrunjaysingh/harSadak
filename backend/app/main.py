@@ -47,17 +47,11 @@ async def lifespan(_: FastAPI):
             raise RuntimeError(f"Refusing to start: set strong {', '.join(weak) or 'values'} and COOKIE_SECURE=true.")
     import asyncio
 
-    from app.db import SessionLocal
-    from app.services import live, messages
+    from app import worker
 
-    watch = asyncio.create_task(live.watch_silence(SessionLocal))
-    sender = asyncio.create_task(messages.run_forever(SessionLocal))
-    from app.services import retention, server_health
-
-    health = asyncio.create_task(server_health.run_forever(SessionLocal))
-    keeper = asyncio.create_task(retention.run_forever(SessionLocal))
+    jobs = [asyncio.create_task(j) for j in worker.jobs()] if settings.run_background_jobs else []
     yield
-    for t in (watch, sender, health, keeper):
+    for t in jobs:
         t.cancel()
 
 

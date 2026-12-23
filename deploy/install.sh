@@ -95,10 +95,10 @@ chmod -R a+rX "$APP"
 echo "== services"
 install -m 644 "$APP"/deploy/systemd/*.service "$APP"/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now traffic-api.service traffic-web.service traffic-backup.timer traffic-restore-drill.timer
+systemctl enable --now traffic-api.service traffic-worker.service traffic-web.service traffic-backup.timer traffic-restore-drill.timer
 # The camera manager only where cameras are reached (the control room or the depot).
 systemctl enable traffic-camera-manager.service
-systemctl restart traffic-api.service traffic-web.service
+systemctl restart traffic-api.service traffic-worker.service traffic-web.service
 
 echo
 echo "Installed. Next:"

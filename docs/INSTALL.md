@@ -107,9 +107,13 @@ What the first run found and fixed:
 Signing in is slow on purpose (scrypt): about 1 s on this laptop, and 4–9 s when 30
 officers sign in in the same second at full load.
 
-The API runs as one process, because its background tasks (message sending, retention,
-health) must not run twice. Past one machine's worth of cameras, those tasks would have
-to move to their own service first.
+The background jobs (message sending, silent-camera alerts, server health, retention and
+rewards) run in their own service, `traffic-worker`. The API runs none of them
+(`RUN_BACKGROUND_JOBS=false` in both units), so a slow job never takes CPU from officers
+or cameras, and restarting the API does not stop messages going out. Exactly one worker
+may run. The API itself stays one process for now: its sign-in, report and dashboard
+rate limits are kept in memory, so with more processes each would allow its own share.
+Those limits must move into the database before adding API processes.
 
 ## Not done by the installer
 

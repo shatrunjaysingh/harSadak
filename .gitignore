@@ -25,3 +25,4 @@ vision/spool/
 vision/training/base/
 vision/training/runs/
 vision/data/
+vision/training/.venv-train/

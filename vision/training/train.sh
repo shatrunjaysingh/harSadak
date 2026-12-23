@@ -4,12 +4,15 @@
 #   training/train.sh data/            (data/ made by: python -m training.prepare <zip> data/)
 #
 # Needs, in a separate environment (never the cameras' one), installed by an operator who
-# has approved the download:
-#   pip install "fast-plate-ocr[train]"  plus one Keras backend: tensorflow, jax or torch
-# and, from github.com/ankandrew/fast-plate-ocr releases, tag "arg-plates" (MIT), saved in
-# vision/training/base/:
+# has approved the download (about 400 MB, 2 GB on disk):
+#   uv venv -p 3.11 training/.venv-train && VIRTUAL_ENV=training/.venv-train \
+#     uv pip install "fast-plate-ocr[train,onnx]==1.1.0"
+# Python 3.11: on an Intel Mac newer releases need ai-edge-litert, which has no build there
+# for 3.12. It brings TensorFlow 2.16.2 as the Keras backend.
+# And, from github.com/ankandrew/fast-plate-ocr releases, tag "arg-plates" (MIT), in
+# vision/training/base/ (about 18 MB):
 #   cct_s_v2_global_model_config.yaml   the model's architecture
-#   the release's .keras weights for cct_s_v2_global, as base/cct_s_v2_global.keras
+#   cct_s_v2_global.keras               the published weights we fine-tune
 # This script downloads nothing.
 #
 # Run it on the state's server or another machine the state controls: the crops show
@@ -21,7 +24,8 @@ BASE=training/base
 OUT=${OUT:-training/runs/$(date +%Y%m%d-%H%M)}
 EPOCHS=${EPOCHS:-60}
 BATCH=${BATCH:-64}
-export KERAS_BACKEND=${KERAS_BACKEND:-torch}
+export KERAS_BACKEND=${KERAS_BACKEND:-tensorflow}
+[ -x training/.venv-train/bin/fast-plate-ocr ] && export PATH="$PWD/training/.venv-train/bin:$PATH"
 
 command -v fast-plate-ocr >/dev/null || { echo "fast-plate-ocr is not installed in this environment (see the top of this file)."; exit 1; }
 for f in "$BASE/cct_s_v2_global_model_config.yaml" "$BASE/cct_s_v2_global.keras"; do
@@ -58,4 +62,5 @@ json.dump({"img_width": 128, "img_height": 64, "image_color_mode": "rgb", "max_p
           open(sys.argv[1], "w"), indent=2)
 PY
 echo "Scoring against the reader in use. Add --promote to replace it if it is better."
-python -m training.evaluate "$DATA/val.csv" --candidate "$OUT/plate_reader_india.onnx"
+# Scored with the cameras' own environment, the way the cameras read.
+.venv/bin/python -m training.evaluate "$DATA/val.csv" --candidate "$OUT/plate_reader_india.onnx"
